@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 1 spacing grid -->
+    <dimen name="plinth_space_xs">4dp</dimen>
+    <dimen name="plinth_space_sm">8dp</dimen>
+    <dimen name="plinth_space_md">16dp</dimen>
+    <dimen name="plinth_space_lg">24dp</dimen>
+    <dimen name="plinth_space_xl">32dp</dimen>
+
+    <!-- Chrome & Elevation -->
+    <dimen name="plinth_toolbar_height">56dp</dimen>
+    <dimen name="plinth_toolbar_elevation">4dp</dimen>
+    <dimen name="plinth_fab_elevation">6dp</dimen>
+    <dimen name="plinth_card_elevation">2dp</dimen>
+    <dimen name="plinth_card_radius">2dp</dimen>
+    <dimen name="plinth_divider_thickness">1dp</dimen>
+    <dimen name="plinth_touch_target_min">48dp</dimen>
+
+    <!-- Desk clock typography & proportions -->
+    <dimen name="plinth_clock_time_size">128sp</dimen>
+    <dimen name="plinth_clock_seconds_size">34sp</dimen>
+    <dimen name="plinth_clock_ampm_size">22sp</dimen>
+    <dimen name="plinth_clock_day_size">16sp</dimen>
+    <dimen name="plinth_clock_date_size">24sp</dimen>
+    <dimen name="plinth_clock_meta_size">15sp</dimen>
+</resources>

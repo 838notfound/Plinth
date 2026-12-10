@@ -1,0 +1,152 @@
+package com.plinth.clock.prefs
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.annotation.ColorRes
+import androidx.annotation.StyleRes
+import androidx.preference.PreferenceManager
+import com.plinth.clock.R
+
+enum class AccentOption(
+    val key: String,
+    @ColorRes val colorRes: Int,
+    @StyleRes val appThemeRes: Int,
+    @StyleRes val clockThemeRes: Int
+) {
+    TEAL("teal", R.color.plinth_accent_teal, R.style.Theme_Plinth_Teal, R.style.Theme_Plinth_Clock_Teal),
+    AMBER("amber", R.color.plinth_accent_amber, R.style.Theme_Plinth_Amber, R.style.Theme_Plinth_Clock_Amber),
+    BLUE_GREY("blue_grey", R.color.plinth_accent_blue_grey, R.style.Theme_Plinth_BlueGrey, R.style.Theme_Plinth_Clock_BlueGrey),
+    RED("red", R.color.plinth_accent_red, R.style.Theme_Plinth_Red, R.style.Theme_Plinth_Clock_Red);
+
+    companion object {
+        fun fromKey(key: String?): AccentOption =
+            values().firstOrNull { it.key == key } ?: TEAL
+    }
+}
+
+object PlinthPrefs {
+    const val KEY_USE_24H = "pref_use_24h"
+    const val KEY_SHOW_SECONDS = "pref_show_seconds"
+    const val KEY_ACCENT_COLOR = "pref_accent_color"
+    const val KEY_BURN_IN_SHIFT = "pref_burn_in_shift"
+    const val KEY_DESK_BRIGHTNESS = "pref_desk_brightness"
+
+    const val KEY_AMBIENT_ENABLED = "pref_ambient_enabled"
+    const val KEY_AMBIENT_START_MINUTES = "pref_ambient_start_minutes"
+    const val KEY_AMBIENT_END_MINUTES = "pref_ambient_end_minutes"
+    const val KEY_AMBIENT_DAYS_MASK = "pref_ambient_days_mask"
+    const val KEY_AMBIENT_WAKE_SECONDS = "pref_ambient_wake_seconds"
+    const val KEY_AMBIENT_WAKE_BRIGHTNESS = "pref_ambient_wake_brightness"
+    const val KEY_NON_ROOT_BEHAVIOR = "pref_non_root_behavior"
+
+    const val KEY_ROOT_BACKLIGHT_ENABLED = "pref_root_backlight_enabled"
+    const val KEY_ROOT_SYSFS_PATH = "pref_root_sysfs_path"
+    const val KEY_ROOT_TEST_BACKLIGHT = "pref_root_test_backlight"
+    const val KEY_BACKLIGHT_FORCED_ZERO = "pref_backlight_forced_zero"
+    const val KEY_BACKLIGHT_LAST_BRIGHTNESS = "pref_backlight_last_brightness"
+
+    const val KEY_DEFAULT_SNOOZE_MINUTES = "pref_default_snooze_minutes"
+    const val KEY_DEFAULT_VOLUME_RAMP = "pref_default_volume_ramp"
+
+    const val NON_ROOT_BLACK_SCREEN = "black_screen"
+    const val NON_ROOT_DISPLAY_SLEEP = "display_sleep"
+
+    const val DEFAULT_AMBIENT_START_MINUTES = 23 * 60 // 23:00
+    const val DEFAULT_AMBIENT_END_MINUTES = 6 * 60 + 30 // 06:30
+
+    private fun prefs(context: Context): SharedPreferences =
+        PreferenceManager.getDefaultSharedPreferences(context)
+
+    fun use24Hour(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USE_24H, false)
+
+    fun showSeconds(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SHOW_SECONDS, false)
+
+    fun getAccentOption(context: Context): AccentOption =
+        AccentOption.fromKey(prefs(context).getString(KEY_ACCENT_COLOR, AccentOption.TEAL.key))
+
+    fun isBurnInShiftEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_BURN_IN_SHIFT, true)
+
+    fun getDeskBrightness(context: Context): Int =
+        prefs(context).getInt(KEY_DESK_BRIGHTNESS, 50).coerceIn(1, 100)
+
+    fun setDeskBrightness(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_DESK_BRIGHTNESS, percent.coerceIn(1, 100)).apply()
+    }
+
+    fun isAmbientEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AMBIENT_ENABLED, false)
+
+    fun getAmbientStartMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_AMBIENT_START_MINUTES, DEFAULT_AMBIENT_START_MINUTES).coerceIn(0, 1439)
+
+    fun getAmbientEndMinutes(context: Context): Int =
+        prefs(context).getInt(KEY_AMBIENT_END_MINUTES, DEFAULT_AMBIENT_END_MINUTES).coerceIn(0, 1439)
+
+    fun setAmbientStartMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(KEY_AMBIENT_START_MINUTES, minutes.coerceIn(0, 1439)).apply()
+    }
+
+    fun setAmbientEndMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt(KEY_AMBIENT_END_MINUTES, minutes.coerceIn(0, 1439)).apply()
+    }
+
+    fun getAmbientDaysMask(context: Context): Int =
+        prefs(context).getInt(KEY_AMBIENT_DAYS_MASK, 0b1111111)
+
+    fun setAmbientDaysMask(context: Context, mask: Int) {
+        prefs(context).edit().putInt(KEY_AMBIENT_DAYS_MASK, mask and 0b1111111).apply()
+    }
+
+    fun getAmbientWakeSeconds(context: Context): Int =
+        prefs(context).getInt(KEY_AMBIENT_WAKE_SECONDS, 7).coerceIn(3, 30)
+
+    fun getAmbientWakeBrightness(context: Context): Int =
+        prefs(context).getInt(KEY_AMBIENT_WAKE_BRIGHTNESS, 15).coerceIn(1, 50)
+
+    fun useNonRootDisplaySleep(context: Context): Boolean =
+        prefs(context).getString(KEY_NON_ROOT_BEHAVIOR, NON_ROOT_BLACK_SCREEN) == NON_ROOT_DISPLAY_SLEEP
+
+    fun isRootBacklightEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ROOT_BACKLIGHT_ENABLED, false)
+
+    fun setRootBacklightEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ROOT_BACKLIGHT_ENABLED, enabled).apply()
+    }
+
+    fun getRootSysfsPath(context: Context): String =
+        prefs(context).getString(KEY_ROOT_SYSFS_PATH, "")?.trim().orEmpty()
+
+    fun setRootSysfsPath(context: Context, path: String) {
+        prefs(context).edit().putString(KEY_ROOT_SYSFS_PATH, path.trim()).apply()
+    }
+
+    fun setBacklightForcedZero(context: Context, forcedZero: Boolean, lastBrightness: Int? = null) {
+        val editor = prefs(context).edit().putBoolean(KEY_BACKLIGHT_FORCED_ZERO, forcedZero)
+        if (lastBrightness != null) {
+            editor.putInt(KEY_BACKLIGHT_LAST_BRIGHTNESS, lastBrightness)
+        }
+        editor.apply()
+    }
+
+    fun isBacklightForcedZero(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_BACKLIGHT_FORCED_ZERO, false)
+
+    fun getLastCachedBrightness(context: Context): Int =
+        prefs(context).getInt(KEY_BACKLIGHT_LAST_BRIGHTNESS, -1)
+
+    fun getDefaultSnoozeMinutes(context: Context): Int {
+        val raw = prefs(context).all[KEY_DEFAULT_SNOOZE_MINUTES]
+        val parsed = when (raw) {
+            is Int -> raw
+            is String -> raw.toIntOrNull()
+            else -> null
+        } ?: 9
+        return parsed.coerceIn(1, 60)
+    }
+
+    fun isDefaultVolumeRamp(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DEFAULT_VOLUME_RAMP, true)
+}

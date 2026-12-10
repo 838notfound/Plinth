@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <androidx.appcompat.widget.Toolbar
+            android:id="@+id/toolbar"
+            style="@style/Widget.Plinth.Toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_toolbar_height"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:title="@string/alarms_title" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recycler_alarms"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingStart="@dimen/plinth_space_md"
+                android:paddingTop="@dimen/plinth_space_md"
+                android:paddingEnd="@dimen/plinth_space_md"
+                android:paddingBottom="88dp"
+                tools:listitem="@layout/item_alarm" />
+
+            <LinearLayout
+                android:id="@+id/empty_alarms_view"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_alarm"
+                    app:tint="@color/plinth_text_disabled" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/plinth_space_sm"
+                    android:fontFamily="sans-serif"
+                    android:text="@string/alarms_empty"
+                    android:textColor="@color/plinth_text_muted"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </FrameLayout>
+    </LinearLayout>
+
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/fab_add_alarm"
+        style="@style/Widget.Design.FloatingActionButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_margin="@dimen/plinth_space_md"
+        android:contentDescription="@string/alarms_add"
+        android:src="@drawable/ic_add"
+        app:borderWidth="0dp"
+        app:elevation="@dimen/plinth_fab_elevation"
+        app:fabSize="normal"
+        app:pressedTranslationZ="12dp"
+        app:tint="@color/plinth_fab_icon_tint" />
+
+</FrameLayout>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/plinth_space_sm"
+    android:background="@drawable/bg_alarm_card"
+    android:clickable="true"
+    android:elevation="@dimen/plinth_card_elevation"
+    android:focusable="true"
+    android:foreground="?attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/plinth_space_md"
+    android:paddingTop="12dp"
+    android:paddingEnd="@dimen/plinth_space_sm"
+    android:paddingBottom="12dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/text_alarm_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-light"
+                android:fontFeatureSettings="tnum"
+                android:includeFontPadding="false"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="32sp"
+                tools:text="06:30" />
+
+            <TextView
+                android:id="@+id/text_alarm_ampm"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:fontFamily="sans-serif-medium"
+                android:textAllCaps="true"
+                android:textColor="@color/plinth_text_secondary"
+                android:textSize="13sp"
+                tools:text="AM" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/text_alarm_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="sans-serif"
+            android:textColor="@color/plinth_text_secondary"
+            android:textSize="13sp"
+            tools:text="Wake up · Weekdays" />
+
+        <TextView
+            android:id="@+id/text_alarm_meta"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="sans-serif"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/plinth_text_muted"
+            android:textSize="12sp"
+            tools:text="Snooze 9 min · Fade-in · Vibrate" />
+    </LinearLayout>
+
+    <androidx.appcompat.widget.SwitchCompat
+        android:id="@+id/switch_alarm_enabled"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/plinth_touch_target_min"
+        android:paddingStart="@dimen/plinth_space_sm"
+        android:paddingEnd="@dimen/plinth_space_sm" />
+
+    <ImageButton
+        android:id="@+id/btn_alarm_delete"
+        android:layout_width="@dimen/plinth_touch_target_min"
+        android:layout_height="@dimen/plinth_touch_target_min"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/alarms_delete"
+        android:src="@drawable/ic_delete"
+        app:tint="@color/plinth_text_muted" />
+
+</LinearLayout>

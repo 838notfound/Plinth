@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Plinth.Base" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">@color/plinth_surface_toolbar</item>
+        <item name="colorPrimaryDark">@color/plinth_status_bar</item>
+        <item name="colorAccent">@color/plinth_accent_teal</item>
+        <item name="android:windowBackground">@color/plinth_surface_window</item>
+        <item name="android:colorBackground">@color/plinth_surface_window</item>
+        <item name="android:textColorPrimary">@color/plinth_text_primary</item>
+        <item name="android:textColorSecondary">@color/plinth_text_secondary</item>
+        <item name="android:statusBarColor">@color/plinth_status_bar</item>
+        <item name="android:navigationBarColor">@color/plinth_status_bar</item>
+        <item name="android:listDivider">@drawable/divider_horizontal</item>
+        <item name="alertDialogTheme">@style/Theme.Plinth.AlertDialog.Teal</item>
+        <item name="preferenceTheme">@style/PreferenceThemeOverlay</item>
+    </style>
+
+    <!-- Accent Theme Variants -->
+    <style name="Theme.Plinth.Teal" parent="Theme.Plinth.Base">
+        <item name="colorAccent">@color/plinth_accent_teal</item>
+        <item name="alertDialogTheme">@style/Theme.Plinth.AlertDialog.Teal</item>
+    </style>
+
+    <style name="Theme.Plinth.Amber" parent="Theme.Plinth.Base">
+        <item name="colorAccent">@color/plinth_accent_amber</item>
+        <item name="alertDialogTheme">@style/Theme.Plinth.AlertDialog.Amber</item>
+    </style>
+
+    <style name="Theme.Plinth.BlueGrey" parent="Theme.Plinth.Base">
+        <item name="colorAccent">@color/plinth_accent_blue_grey</item>
+        <item name="alertDialogTheme">@style/Theme.Plinth.AlertDialog.BlueGrey</item>
+    </style>
+
+    <style name="Theme.Plinth.Red" parent="Theme.Plinth.Base">
+        <item name="colorAccent">@color/plinth_accent_red</item>
+        <item name="alertDialogTheme">@style/Theme.Plinth.AlertDialog.Red</item>
+    </style>
+
+    <!-- Clock Activity Black Canvas Variants -->
+    <style name="Theme.Plinth.Clock.Teal" parent="Theme.Plinth.Teal">
+        <item name="android:windowBackground">@color/plinth_canvas_black</item>
+        <item name="android:colorBackground">@color/plinth_canvas_black</item>
+    </style>
+
+    <style name="Theme.Plinth.Clock.Amber" parent="Theme.Plinth.Amber">
+        <item name="android:windowBackground">@color/plinth_canvas_black</item>
+        <item name="android:colorBackground">@color/plinth_canvas_black</item>
+    </style>
+
+    <style name="Theme.Plinth.Clock.BlueGrey" parent="Theme.Plinth.BlueGrey">
+        <item name="android:windowBackground">@color/plinth_canvas_black</item>
+        <item name="android:colorBackground">@color/plinth_canvas_black</item>
+    </style>
+
+    <style name="Theme.Plinth.Clock.Red" parent="Theme.Plinth.Red">
+        <item name="android:windowBackground">@color/plinth_canvas_black</item>
+        <item name="android:colorBackground">@color/plinth_canvas_black</item>
+    </style>
+
+    <!-- Material 1 Dark Alert Dialogs -->
+    <style name="Theme.Plinth.AlertDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:background">@color/plinth_surface_card</item>
+        <item name="colorBackgroundFloating">@color/plinth_surface_card</item>
+        <item name="android:textColorPrimary">@color/plinth_text_primary</item>
+        <item name="android:textColorSecondary">@color/plinth_text_secondary</item>
+    </style>
+
+    <style name="Theme.Plinth.AlertDialog.Teal" parent="Theme.Plinth.AlertDialog">
+        <item name="colorAccent">@color/plinth_accent_teal</item>
+    </style>
+
+    <style name="Theme.Plinth.AlertDialog.Amber" parent="Theme.Plinth.AlertDialog">
+        <item name="colorAccent">@color/plinth_accent_amber</item>
+    </style>
+
+    <style name="Theme.Plinth.AlertDialog.BlueGrey" parent="Theme.Plinth.AlertDialog">
+        <item name="colorAccent">@color/plinth_accent_blue_grey</item>
+    </style>
+
+    <style name="Theme.Plinth.AlertDialog.Red" parent="Theme.Plinth.AlertDialog">
+        <item name="colorAccent">@color/plinth_accent_red</item>
+    </style>
+
+    <!-- Toolbar Style -->
+    <style name="Widget.Plinth.Toolbar" parent="Widget.AppCompat.Toolbar">
+        <item name="android:background">@color/plinth_surface_toolbar</item>
+        <item name="android:elevation">@dimen/plinth_toolbar_elevation</item>
+        <item name="titleTextColor">@color/plinth_text_primary</item>
+    </style>
+</resources>

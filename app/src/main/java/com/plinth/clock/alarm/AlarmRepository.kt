@@ -1,0 +1,155 @@
+package com.plinth.clock.alarm
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+class AlarmRepository(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun getAll(): List<AlarmItem> {
+        val raw = prefs.getString(KEY_ALARMS_JSON, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val list = ArrayList<AlarmItem>(array.length())
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val hasRingtoneKey = obj.has(FIELD_RINGTONE) && !obj.isNull(FIELD_RINGTONE)
+                val ringtone = if (hasRingtoneKey) obj.getString(FIELD_RINGTONE) else null
+                list.add(
+                    AlarmItem(
+                        id = obj.getInt(FIELD_ID),
+                        hour = obj.getInt(FIELD_HOUR).coerceIn(0, 23),
+                        minute = obj.getInt(FIELD_MINUTE).coerceIn(0, 59),
+                        enabled = obj.optBoolean(FIELD_ENABLED, true),
+                        daysMask = obj.optInt(FIELD_DAYS_MASK, 0),
+                        label = obj.optString(FIELD_LABEL, ""),
+                        ringtoneUri = ringtone,
+                        vibrate = obj.optBoolean(FIELD_VIBRATE, true),
+                        snoozeMinutes = obj.optInt(FIELD_SNOOZE_MINUTES, 9).coerceIn(1, 60),
+                        volumeRamp = obj.optBoolean(FIELD_VOLUME_RAMP, true)
+                    )
+                )
+            }
+            list.sortedWith(compareBy<AlarmItem> { it.hour }.thenBy { it.minute }.thenBy { it.id })
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    @Synchronized
+    fun getById(id: Int): AlarmItem? = getAll().firstOrNull { it.id == id }
+
+    @Synchronized
+    fun save(alarm: AlarmItem): AlarmItem {
+        val current = getAll().toMutableList()
+        val assignedAlarm = if (alarm.id <= 0) {
+            alarm.copy(id = allocateNextId())
+        } else {
+            alarm
+        }
+        val index = current.indexOfFirst { it.id == assignedAlarm.id }
+        if (index >= 0) {
+            current[index] = assignedAlarm
+        } else {
+            current.add(assignedAlarm)
+        }
+        persistList(current)
+        return assignedAlarm
+    }
+
+    @Synchronized
+    fun delete(alarmId: Int) {
+        val updated = getAll().filterNot { it.id == alarmId }
+        persistList(updated)
+        if (getSnoozedAlarmId() == alarmId) {
+            clearSnooze()
+        }
+    }
+
+    @Synchronized
+    fun setEnabled(alarmId: Int, enabled: Boolean): AlarmItem? {
+        val existing = getById(alarmId) ?: return null
+        val updated = existing.copy(enabled = enabled)
+        save(updated)
+        if (!enabled && getSnoozedAlarmId() == alarmId) {
+            clearSnooze()
+        }
+        return updated
+    }
+
+    @Synchronized
+    fun setSnooze(alarmId: Int, triggerMillis: Long) {
+        prefs.edit()
+            .putInt(KEY_SNOOZE_ALARM_ID, alarmId)
+            .putLong(KEY_SNOOZE_TRIGGER_MS, triggerMillis)
+            .apply()
+    }
+
+    @Synchronized
+    fun getSnoozedAlarmId(): Int = prefs.getInt(KEY_SNOOZE_ALARM_ID, -1)
+
+    @Synchronized
+    fun getSnoozeTriggerMillis(): Long = prefs.getLong(KEY_SNOOZE_TRIGGER_MS, 0L)
+
+    @Synchronized
+    fun clearSnooze() {
+        prefs.edit()
+            .remove(KEY_SNOOZE_ALARM_ID)
+            .remove(KEY_SNOOZE_TRIGGER_MS)
+            .apply()
+    }
+
+    private fun allocateNextId(): Int {
+        val next = prefs.getInt(KEY_NEXT_ID, 1).coerceAtLeast(1)
+        prefs.edit().putInt(KEY_NEXT_ID, next + 1).apply()
+        return next
+    }
+
+    private fun persistList(alarms: List<AlarmItem>) {
+        val array = JSONArray()
+        for (alarm in alarms) {
+            val obj = JSONObject().apply {
+                put(FIELD_ID, alarm.id)
+                put(FIELD_HOUR, alarm.hour)
+                put(FIELD_MINUTE, alarm.minute)
+                put(FIELD_ENABLED, alarm.enabled)
+                put(FIELD_DAYS_MASK, alarm.daysMask)
+                put(FIELD_LABEL, alarm.label)
+                if (alarm.ringtoneUri != null) {
+                    put(FIELD_RINGTONE, alarm.ringtoneUri)
+                } else {
+                    put(FIELD_RINGTONE, JSONObject.NULL)
+                }
+                put(FIELD_VIBRATE, alarm.vibrate)
+                put(FIELD_SNOOZE_MINUTES, alarm.snoozeMinutes)
+                put(FIELD_VOLUME_RAMP, alarm.volumeRamp)
+            }
+            array.put(obj)
+        }
+        prefs.edit().putString(KEY_ALARMS_JSON, array.toString()).apply()
+    }
+
+    companion object {
+        private const val PREFS_NAME = "plinth_alarms_store"
+        private const val KEY_ALARMS_JSON = "alarms_json"
+        private const val KEY_NEXT_ID = "next_alarm_id"
+        private const val KEY_SNOOZE_ALARM_ID = "snooze_alarm_id"
+        private const val KEY_SNOOZE_TRIGGER_MS = "snooze_trigger_ms"
+
+        private const val FIELD_ID = "id"
+        private const val FIELD_HOUR = "hour"
+        private const val FIELD_MINUTE = "minute"
+        private const val FIELD_ENABLED = "enabled"
+        private const val FIELD_DAYS_MASK = "days_mask"
+        private const val FIELD_LABEL = "label"
+        private const val FIELD_RINGTONE = "ringtone_uri"
+        private const val FIELD_VIBRATE = "vibrate"
+        private const val FIELD_SNOOZE_MINUTES = "snooze_minutes"
+        private const val FIELD_VOLUME_RAMP = "volume_ramp"
+    }
+}

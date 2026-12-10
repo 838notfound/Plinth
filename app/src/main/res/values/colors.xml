@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Pure black for desk clock canvas & blackout mode -->
+    <color name="plinth_canvas_black">#000000</color>
+
+    <!-- Standard Android 7 Nougat Material 1 Dark surfaces -->
+    <color name="plinth_status_bar">#000000</color>
+    <color name="plinth_surface_toolbar">#212121</color>
+    <color name="plinth_surface_window">#303030</color>
+    <color name="plinth_surface_card">#424242</color>
+    <color name="plinth_overlay_bar">#CC212121</color>
+
+    <!-- Dividers & borders -->
+    <color name="plinth_divider">#1FFFFFFF</color>
+    <color name="plinth_divider_subtle">#2EFFFFFF</color>
+
+    <!-- Typography -->
+    <color name="plinth_text_primary">#FFFFFFFF</color>
+    <color name="plinth_text_clock_default">#DEFFFFFF</color>
+    <color name="plinth_text_secondary">#B3FFFFFF</color>
+    <color name="plinth_text_muted">#8AFFFFFF</color>
+    <color name="plinth_text_disabled">#61FFFFFF</color>
+
+    <!-- Curated Nougat Material 1 Accent Palette -->
+    <color name="plinth_accent_teal">#80CBC4</color>
+    <color name="plinth_accent_amber">#FFD54F</color>
+    <color name="plinth_accent_blue_grey">#90A4AE</color>
+    <color name="plinth_accent_red">#E57373</color>
+
+    <!-- Semantic / UI -->
+    <color name="plinth_fab_icon_tint">#212121</color>
+</resources>

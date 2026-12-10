@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/plinth_space_lg"
+        android:paddingTop="@dimen/plinth_space_md"
+        android:paddingEnd="@dimen/plinth_space_lg"
+        android:paddingBottom="@dimen/plinth_space_sm">
+
+        <!-- Time Picker Trigger Row -->
+        <LinearLayout
+            android:id="@+id/row_edit_time"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="@dimen/plinth_space_sm"
+            android:paddingBottom="@dimen/plinth_space_sm">
+
+            <TextView
+                android:id="@+id/text_edit_time"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif-light"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="40sp"
+                tools:text="06:30 AM" />
+
+            <ImageView
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_schedule"
+                app:tint="@color/plinth_text_secondary" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_divider_thickness"
+            android:layout_marginTop="@dimen/plinth_space_xs"
+            android:layout_marginBottom="@dimen/plinth_space_md"
+            android:background="@color/plinth_divider" />
+
+        <!-- Repeat Days -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/alarm_field_repeat"
+            android:textColor="@color/plinth_text_secondary"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/plinth_space_sm"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/day_mon"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_mon_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_tue"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_tue_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_wed"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_wed_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_thu"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_thu_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_fri"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_fri_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_sat"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_sat_short"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/day_sun"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_day_toggle"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:text="@string/day_sun_short"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <!-- Label -->
+        <EditText
+            android:id="@+id/edit_alarm_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/plinth_space_md"
+            android:hint="@string/alarm_label_hint"
+            android:imeOptions="actionDone"
+            android:importantForAutofill="no"
+            android:inputType="textCapSentences"
+            android:maxLines="1"
+            android:textColor="@color/plinth_text_primary"
+            android:textColorHint="@color/plinth_text_muted"
+            android:textSize="15sp" />
+
+        <!-- Ringtone Selector -->
+        <LinearLayout
+            android:id="@+id/row_edit_ringtone"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_touch_target_min"
+            android:layout_marginTop="@dimen/plinth_space_sm"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_music_note"
+                app:tint="@color/plinth_text_secondary" />
+
+            <TextView
+                android:id="@+id/text_edit_ringtone"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_md"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="14sp"
+                tools:text="Default alarm sound" />
+        </LinearLayout>
+
+        <!-- Vibrate Switch -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_touch_target_min"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_vibration"
+                app:tint="@color/plinth_text_secondary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_md"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:text="@string/alarm_field_vibrate"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="14sp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switch_edit_vibrate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- Gentle Volume Ramp Switch -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_touch_target_min"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_brightness_low"
+                app:tint="@color/plinth_text_secondary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_md"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:text="@string/alarm_field_ramp"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="14sp" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/switch_edit_ramp"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <!-- Snooze Duration Row -->
+        <LinearLayout
+            android:id="@+id/row_edit_snooze"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_touch_target_min"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_snooze"
+                app:tint="@color/plinth_text_secondary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_md"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:text="@string/alarm_field_snooze"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/text_edit_snooze_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:textColor="@color/plinth_text_secondary"
+                android:textSize="14sp"
+                tools:text="9 min" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

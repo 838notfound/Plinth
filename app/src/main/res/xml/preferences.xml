@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory
+        android:title="@string/pref_cat_clock"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_use_24h"
+            android:summary="@string/pref_summary_use_24h"
+            android:title="@string/pref_title_use_24h"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_show_seconds"
+            android:summary="@string/pref_summary_show_seconds"
+            android:title="@string/pref_title_show_seconds"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            android:defaultValue="teal"
+            android:entries="@array/accent_color_entries"
+            android:entryValues="@array/accent_color_values"
+            android:key="pref_accent_color"
+            android:title="@string/pref_title_accent"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_burn_in_shift"
+            android:summary="@string/pref_summary_burn_in"
+            android:title="@string/pref_title_burn_in"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            android:defaultValue="50"
+            android:key="pref_desk_brightness"
+            android:max="100"
+            android:title="@string/pref_title_desk_brightness"
+            app:iconSpaceReserved="false"
+            app:min="1"
+            app:showSeekBarValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/pref_cat_ambient"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_ambient_enabled"
+            android:summary="@string/pref_summary_ambient_enabled"
+            android:title="@string/pref_title_ambient_enabled"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_ambient_enabled"
+            android:key="pref_ambient_start_picker"
+            android:title="@string/pref_title_ambient_start"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_ambient_enabled"
+            android:key="pref_ambient_end_picker"
+            android:title="@string/pref_title_ambient_end"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_ambient_enabled"
+            android:key="pref_ambient_days_picker"
+            android:title="@string/pref_title_ambient_days"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            android:defaultValue="7"
+            android:key="pref_ambient_wake_seconds"
+            android:max="30"
+            android:title="@string/pref_title_ambient_wake_seconds"
+            app:iconSpaceReserved="false"
+            app:min="3"
+            app:showSeekBarValue="true" />
+
+        <SeekBarPreference
+            android:defaultValue="15"
+            android:key="pref_ambient_wake_brightness"
+            android:max="50"
+            android:title="@string/pref_title_ambient_wake_brightness"
+            app:iconSpaceReserved="false"
+            app:min="1"
+            app:showSeekBarValue="true" />
+
+        <ListPreference
+            android:defaultValue="black_screen"
+            android:entries="@array/non_root_behavior_entries"
+            android:entryValues="@array/non_root_behavior_values"
+            android:key="pref_non_root_behavior"
+            android:title="@string/pref_title_non_root_behavior"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/pref_cat_root"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_root_backlight_enabled"
+            android:summary="@string/pref_summary_root_backlight"
+            android:title="@string/pref_title_root_backlight"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_root_sysfs_override"
+            android:title="@string/pref_title_root_sysfs_path"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_root_test_backlight"
+            android:summary="@string/pref_summary_root_test"
+            android:title="@string/pref_title_root_test"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        android:title="@string/pref_cat_alarms"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            android:defaultValue="9"
+            android:entries="@array/snooze_duration_entries"
+            android:entryValues="@array/snooze_duration_values"
+            android:key="pref_default_snooze_minutes"
+            android:title="@string/pref_title_default_snooze"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_default_volume_ramp"
+            android:summary="@string/pref_summary_default_ramp"
+            android:title="@string/pref_title_default_ramp"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
+</PreferenceScreen>
