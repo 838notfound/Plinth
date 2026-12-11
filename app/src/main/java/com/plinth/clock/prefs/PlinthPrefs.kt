@@ -48,8 +48,22 @@ object PlinthPrefs {
     const val KEY_DEFAULT_SNOOZE_MINUTES = "pref_default_snooze_minutes"
     const val KEY_DEFAULT_VOLUME_RAMP = "pref_default_volume_ramp"
 
+    const val KEY_CALENDAR_LOOKAHEAD = "pref_calendar_lookahead"
+    const val KEY_CALENDAR_SYNC_BIRTHDAYS = "pref_calendar_sync_birthdays"
+    const val KEY_CALENDAR_SYNC_TASKS = "pref_calendar_sync_tasks"
+    const val KEY_CALENDAR_INCLUDE_UNDATED_TASKS = "pref_calendar_include_undated_tasks"
+    const val KEY_CALENDAR_WEEK_START_MON = "pref_calendar_week_start_mon"
+    const val KEY_CALENDAR_SYNC_INTERVAL_MIN = "pref_calendar_sync_interval_min"
+    const val KEY_CALENDAR_HIDDEN_IDS = "pref_calendar_hidden_ids"
+
     const val NON_ROOT_BLACK_SCREEN = "black_screen"
     const val NON_ROOT_DISPLAY_SLEEP = "display_sleep"
+
+    const val LOOKAHEAD_7_DAYS = "7"
+    const val LOOKAHEAD_14_DAYS = "14"
+    const val LOOKAHEAD_30_DAYS = "30"
+    const val LOOKAHEAD_60_DAYS = "60"
+    const val LOOKAHEAD_MONTH_END = "month_end"
 
     const val DEFAULT_AMBIENT_START_MINUTES = 23 * 60 // 23:00
     const val DEFAULT_AMBIENT_END_MINUTES = 6 * 60 + 30 // 06:30
@@ -149,4 +163,36 @@ object PlinthPrefs {
 
     fun isDefaultVolumeRamp(context: Context): Boolean =
         prefs(context).getBoolean(KEY_DEFAULT_VOLUME_RAMP, true)
+
+    fun getCalendarLookaheadOption(context: Context): String =
+        prefs(context).getString(KEY_CALENDAR_LOOKAHEAD, LOOKAHEAD_14_DAYS) ?: LOOKAHEAD_14_DAYS
+
+    fun isSyncBirthdaysEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALENDAR_SYNC_BIRTHDAYS, true)
+
+    fun isSyncTasksEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALENDAR_SYNC_TASKS, true)
+
+    fun includeUndatedTasks(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALENDAR_INCLUDE_UNDATED_TASKS, true)
+
+    fun isCalendarWeekStartMonday(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALENDAR_WEEK_START_MON, true)
+
+    fun getCalendarSyncIntervalMinutes(context: Context): Int {
+        val raw = prefs(context).all[KEY_CALENDAR_SYNC_INTERVAL_MIN]
+        val parsed = when (raw) {
+            is Int -> raw
+            is String -> raw.toIntOrNull()
+            else -> null
+        } ?: 60
+        return parsed.coerceAtLeast(0)
+    }
+
+    fun getHiddenCalendarIds(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_CALENDAR_HIDDEN_IDS, emptySet())?.toSet() ?: emptySet()
+
+    fun setHiddenCalendarIds(context: Context, hiddenIds: Set<String>) {
+        prefs(context).edit().putStringSet(KEY_CALENDAR_HIDDEN_IDS, hiddenIds.toSet()).apply()
+    }
 }

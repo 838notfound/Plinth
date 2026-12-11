@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/text_agenda_day_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:fontFeatureSettings="tnum"
+    android:letterSpacing="0.1"
+    android:paddingTop="@dimen/plinth_space_sm"
+    android:paddingBottom="4dp"
+    android:textAllCaps="true"
+    android:textColor="@color/plinth_accent_teal"
+    android:textSize="11sp"
+    tools:text="TODAY · DEC 10" />

@@ -47,6 +47,78 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:title="@string/pref_cat_calendar"
+        app:iconSpaceReserved="false">
+
+        <Preference
+            android:key="pref_google_oauth_credentials"
+            android:title="@string/pref_title_oauth_creds"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_google_account_action"
+            android:title="@string/pref_title_google_connect"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_calendar_sync_now"
+            android:title="@string/pref_title_cal_sync_now"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_calendar_visible_cals"
+            android:title="@string/pref_title_cal_visible"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            android:defaultValue="14"
+            android:entries="@array/calendar_lookahead_entries"
+            android:entryValues="@array/calendar_lookahead_values"
+            android:key="pref_calendar_lookahead"
+            android:title="@string/pref_title_cal_lookahead"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_calendar_sync_birthdays"
+            android:summary="@string/pref_summary_cal_birthdays"
+            android:title="@string/pref_title_cal_birthdays"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_calendar_sync_tasks"
+            android:summary="@string/pref_summary_cal_tasks"
+            android:title="@string/pref_title_cal_tasks"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:dependency="pref_calendar_sync_tasks"
+            android:key="pref_calendar_include_undated_tasks"
+            android:summary="@string/pref_summary_cal_undated_tasks"
+            android:title="@string/pref_title_cal_undated_tasks"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_calendar_week_start_mon"
+            android:summary="@string/pref_summary_cal_week_start"
+            android:title="@string/pref_title_cal_week_start"
+            app:iconSpaceReserved="false" />
+
+        <ListPreference
+            android:defaultValue="60"
+            android:entries="@array/calendar_sync_interval_entries"
+            android:entryValues="@array/calendar_sync_interval_values"
+            android:key="pref_calendar_sync_interval_min"
+            android:title="@string/pref_title_cal_interval"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:title="@string/pref_cat_ambient"
         app:iconSpaceReserved="false">
 

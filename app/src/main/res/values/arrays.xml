@@ -48,4 +48,32 @@
         <item>Saturday</item>
         <item>Sunday</item>
     </string-array>
+
+    <string-array name="calendar_lookahead_entries">
+        <item>Next 7 days</item>
+        <item>Next 14 days (Default)</item>
+        <item>Next 30 days</item>
+        <item>Next 60 days</item>
+        <item>Rest of current month</item>
+    </string-array>
+    <string-array name="calendar_lookahead_values">
+        <item>7</item>
+        <item>14</item>
+        <item>30</item>
+        <item>60</item>
+        <item>month_end</item>
+    </string-array>
+
+    <string-array name="calendar_sync_interval_entries">
+        <item>Every 30 minutes</item>
+        <item>Every hour (Default)</item>
+        <item>Every 3 hours</item>
+        <item>Manual sync only</item>
+    </string-array>
+    <string-array name="calendar_sync_interval_values">
+        <item>30</item>
+        <item>60</item>
+        <item>180</item>
+        <item>0</item>
+    </string-array>
 </resources>

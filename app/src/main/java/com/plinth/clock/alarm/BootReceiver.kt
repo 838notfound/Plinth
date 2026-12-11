@@ -3,6 +3,7 @@ package com.plinth.clock.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.plinth.clock.calendar.CalendarSyncScheduler
 
 class BootReceiver : BroadcastReceiver() {
 
@@ -13,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 AlarmScheduler.rescheduleAll(context)
+                CalendarSyncScheduler.scheduleOrCancel(context)
             }
         }
     }

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="4dp"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="6dp"
+    android:paddingBottom="6dp">
+
+    <View
+        android:id="@+id/view_event_color_bar"
+        android:layout_width="3dp"
+        android:layout_height="match_parent"
+        android:minHeight="28dp"
+        tools:background="@color/plinth_accent_teal" />
+
+    <TextView
+        android:id="@+id/text_event_time"
+        android:layout_width="76dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:fontFamily="sans-serif"
+        android:fontFeatureSettings="tnum"
+        android:textColor="@color/plinth_text_secondary"
+        android:textSize="12sp"
+        tools:text="09:30–10:30" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/text_event_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="2"
+            android:textColor="@color/plinth_text_clock_default"
+            android:textSize="14sp"
+            tools:text="Project Sync" />
+
+        <TextView
+            android:id="@+id/text_event_meta"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="1dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:textColor="@color/plinth_text_muted"
+            android:textSize="11sp"
+            tools:text="Work · Room 4B" />
+    </LinearLayout>
+
+</LinearLayout>
