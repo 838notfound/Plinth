@@ -32,6 +32,8 @@ import com.plinth.clock.calendar.GoogleSyncClient
 import com.plinth.clock.databinding.DialogOauthCredentialsBinding
 import com.plinth.clock.databinding.DialogOauthSigninBinding
 import com.plinth.clock.prefs.PlinthPrefs
+import com.plinth.clock.server.AlarmWebServerService
+import com.plinth.clock.server.AlarmWebServerState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -48,6 +50,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private var googleAccountPref: Preference? = null
     private var syncNowPref: Preference? = null
     private var visibleCalendarsPref: Preference? = null
+    private var webEnabledPref: SwitchPreferenceCompat? = null
+    private var webUrlPref: Preference? = null
+    private var webPortPref: Preference? = null
+    private var webPinPref: Preference? = null
 
     private var lastDetectedPath: String? = null
     private var lastMaxBrightness: Int = 255
@@ -92,6 +98,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
 
         setupCalendarPreferences()
+        setupWebServerPreferences()
 
         startTimePref = findPreference("pref_ambient_start_picker")
         endTimePref = findPreference("pref_ambient_end_picker")
@@ -198,6 +205,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         daysPref?.summary = AlarmTimeCalculator.formatDaysSummary(PlinthPrefs.getAmbientDaysMask(ctx))
         updateSysfsSummary()
         refreshCalendarSummaries()
+        refreshWebServerSummaries()
     }
 
     private fun refreshCalendarSummaries() {
@@ -546,6 +554,14 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
+    private fun wrapDialogInput(ctx: Context, input: EditText): FrameLayout {
+        val marginPx = (24 * resources.displayMetrics.density).toInt()
+        return FrameLayout(ctx).apply {
+            setPadding(marginPx, marginPx / 2, marginPx, 0)
+            addView(input)
+        }
+    }
+
     private fun showSysfsOverrideDialog() {
         val ctx = requireContext()
         val input = EditText(ctx).apply {
@@ -554,15 +570,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
             setText(PlinthPrefs.getRootSysfsPath(ctx).ifBlank { lastDetectedPath.orEmpty() })
             setSelection(text.length)
         }
-        val marginPx = (24 * resources.displayMetrics.density).toInt()
-        val container = FrameLayout(ctx).apply {
-            setPadding(marginPx, marginPx / 2, marginPx, 0)
-            addView(input)
-        }
 
         AlertDialog.Builder(ctx)
             .setTitle(R.string.pref_title_root_sysfs_path)
-            .setView(container)
+            .setView(wrapDialogInput(ctx, input))
             .setPositiveButton(R.string.action_save) { _, _ ->
                 PlinthPrefs.setRootSysfsPath(ctx, input.text?.toString().orEmpty())
                 probeSysfsDisplay(forceRetry = true)
@@ -570,6 +581,125 @@ class SettingsFragment : PreferenceFragmentCompat() {
             .setNeutralButton(R.string.action_auto_detect) { _, _ ->
                 PlinthPrefs.setRootSysfsPath(ctx, "")
                 probeSysfsDisplay(forceRetry = true)
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun setupWebServerPreferences() {
+        webEnabledPref = findPreference(PlinthPrefs.KEY_WEB_SERVER_ENABLED)
+        webUrlPref = findPreference("pref_web_server_url")
+        webPortPref = findPreference("pref_web_server_port_picker")
+        webPinPref = findPreference("pref_web_server_pin_picker")
+
+        webEnabledPref?.setOnPreferenceChangeListener { _, newValue ->
+            val ctx = context ?: return@setOnPreferenceChangeListener true
+            val enabled = newValue as? Boolean ?: true
+            // Persist before syncing the service so AlarmWebServerService sees the new value.
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(ctx)
+                .edit()
+                .putBoolean(PlinthPrefs.KEY_WEB_SERVER_ENABLED, enabled)
+                .apply()
+            AlarmWebServerService.syncServiceState(ctx)
+            view?.postDelayed({ if (isAdded) refreshWebServerSummaries() }, 200L)
+            true
+        }
+
+        webUrlPref?.setOnPreferenceClickListener {
+            val ctx = context ?: return@setOnPreferenceClickListener true
+            val url = AlarmWebServerState.getPrimaryUrl()
+            if (url != null) {
+                val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                clipboard?.setPrimaryClip(ClipData.newPlainText("Plinth Web UI", url))
+                Toast.makeText(ctx, getString(R.string.pref_web_url_copied, url), Toast.LENGTH_SHORT).show()
+            } else {
+                AlarmWebServerService.syncServiceState(ctx)
+                view?.postDelayed({ if (isAdded) refreshWebServerSummaries() }, 200L)
+            }
+            true
+        }
+
+        webPortPref?.setOnPreferenceClickListener {
+            showWebPortDialog()
+            true
+        }
+
+        webPinPref?.setOnPreferenceClickListener {
+            showWebPinDialog()
+            true
+        }
+    }
+
+    private fun refreshWebServerSummaries() {
+        val ctx = context ?: return
+        val urls = AlarmWebServerState.getAllUrls()
+        webUrlPref?.summary = if (urls.isNotEmpty()) {
+            getString(R.string.pref_web_url_summary, urls.joinToString("\n"))
+        } else {
+            getString(R.string.pref_web_url_stopped)
+        }
+
+        val preferredPort = PlinthPrefs.getPreferredWebServerPort(ctx)
+        webPortPref?.summary = if (preferredPort == 0) {
+            getString(R.string.pref_web_port_auto)
+        } else {
+            getString(R.string.pref_web_port_value, preferredPort)
+        }
+
+        val pin = PlinthPrefs.getWebServerPin(ctx)
+        webPinPref?.summary = if (pin.isEmpty()) {
+            getString(R.string.pref_web_pin_unset)
+        } else {
+            getString(R.string.pref_web_pin_set)
+        }
+    }
+
+    private fun showWebPortDialog() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            hint = getString(R.string.pref_web_port_hint)
+            setText(PlinthPrefs.getPreferredWebServerPort(ctx).toString())
+            setSelection(text.length)
+        }
+
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_title_web_port)
+            .setView(wrapDialogInput(ctx, input))
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                val port = input.text?.toString()?.trim()?.toIntOrNull()
+                if (port == null || (port != 0 && port !in 1024..65535)) {
+                    Toast.makeText(ctx, R.string.pref_web_port_invalid, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                PlinthPrefs.setPreferredWebServerPort(ctx, port)
+                AlarmWebServerService.restartIfEnabled(ctx)
+                refreshWebServerSummaries()
+                view?.postDelayed({ if (isAdded) refreshWebServerSummaries() }, 200L)
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun showWebPinDialog() {
+        val ctx = requireContext()
+        val input = EditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = getString(R.string.pref_web_pin_hint)
+            setText(PlinthPrefs.getWebServerPin(ctx))
+            setSelection(text.length)
+        }
+
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.pref_title_web_pin)
+            .setView(wrapDialogInput(ctx, input))
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                PlinthPrefs.setWebServerPin(ctx, input.text?.toString().orEmpty())
+                refreshWebServerSummaries()
+            }
+            .setNeutralButton(R.string.action_clear) { _, _ ->
+                PlinthPrefs.setWebServerPin(ctx, "")
+                refreshWebServerSummaries()
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()

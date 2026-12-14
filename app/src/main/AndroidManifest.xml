@@ -32,7 +32,7 @@
             android:name=".ui.AlarmListActivity"
             android:exported="false"
             android:parentActivityName=".ui.ClockActivity"
-            android:screenOrientation="sensorLandscape" />
+            android:screenOrientation="sensor" />
 
         <activity
             android:name=".ui.SettingsActivity"
@@ -57,6 +57,10 @@
             android:name=".calendar.CalendarSyncJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".server.AlarmWebServerService"
+            android:exported="false" />
 
         <receiver
             android:name=".alarm.AlarmReceiver"

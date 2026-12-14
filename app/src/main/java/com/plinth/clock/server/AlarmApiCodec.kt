@@ -1,0 +1,182 @@
+package com.plinth.clock.server
+
+import com.plinth.clock.alarm.AlarmItem
+import com.plinth.clock.alarm.AlarmTimeCalculator
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+object AlarmApiCodec {
+
+    private val DAY_NAMES = arrayOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+    private val DAY_BITS = intArrayOf(
+        AlarmItem.DAY_MON,
+        AlarmItem.DAY_TUE,
+        AlarmItem.DAY_WED,
+        AlarmItem.DAY_THU,
+        AlarmItem.DAY_FRI,
+        AlarmItem.DAY_SAT,
+        AlarmItem.DAY_SUN
+    )
+
+    fun daysMaskToArray(daysMask: Int): JSONArray {
+        val arr = JSONArray()
+        for (i in DAY_BITS.indices) {
+            if ((daysMask and DAY_BITS[i]) != 0) {
+                arr.put(DAY_NAMES[i])
+            }
+        }
+        return arr
+    }
+
+    fun parseDaysArray(arr: JSONArray): Result<Int> {
+        var mask = 0
+        for (i in 0 until arr.length()) {
+            val token = arr.optString(i, "").trim().uppercase(Locale.US)
+            val idx = DAY_NAMES.indexOf(token)
+            if (idx < 0) {
+                return Result.failure(IllegalArgumentException("Invalid day code: $token"))
+            }
+            mask = mask or DAY_BITS[idx]
+        }
+        return Result.success(mask)
+    }
+
+    fun alarmToJson(alarm: AlarmItem, nowMillis: Long = System.currentTimeMillis()): JSONObject {
+        val nextTrigger = if (alarm.enabled) {
+            AlarmTimeCalculator.nextTriggerTimeMillis(alarm, nowMillis)
+        } else {
+            null
+        }
+        return JSONObject().apply {
+            put("id", alarm.id)
+            put("hour", alarm.hour)
+            put("minute", alarm.minute)
+            put("enabled", alarm.enabled)
+            put("daysMask", alarm.daysMask)
+            put("days", daysMaskToArray(alarm.daysMask))
+            put("daysSummary", AlarmTimeCalculator.formatDaysSummary(alarm.daysMask))
+            put("label", alarm.label)
+            put("ringtoneUri", alarm.ringtoneUri ?: JSONObject.NULL)
+            put("vibrate", alarm.vibrate)
+            put("snoozeMinutes", alarm.snoozeMinutes)
+            put("volumeRamp", alarm.volumeRamp)
+            put("nextTriggerMillis", nextTrigger ?: JSONObject.NULL)
+        }
+    }
+
+    fun parseCreateAlarm(
+        rawBody: String,
+        defaultSnoozeMinutes: Int,
+        defaultVolumeRamp: Boolean
+    ): Result<AlarmItem> {
+        val obj = try {
+            JSONObject(rawBody)
+        } catch (_: Exception) {
+            return Result.failure(IllegalArgumentException("Invalid JSON body"))
+        }
+
+        if (!obj.has("hour") || !obj.has("minute")) {
+            return Result.failure(IllegalArgumentException("Fields 'hour' and 'minute' are required"))
+        }
+
+        val hour = obj.optInt("hour", -1)
+        val minute = obj.optInt("minute", -1)
+        if (hour !in 0..23) return Result.failure(IllegalArgumentException("'hour' must be 0..23"))
+        if (minute !in 0..59) return Result.failure(IllegalArgumentException("'minute' must be 0..59"))
+
+        val daysMask = extractDaysMask(obj, fallback = 0).getOrElse { return Result.failure(it) }
+        val enabled = obj.optBoolean("enabled", true)
+        val label = obj.optString("label", "").trim().take(80)
+        val vibrate = obj.optBoolean("vibrate", true)
+        val snooze = obj.optInt("snoozeMinutes", defaultSnoozeMinutes)
+        if (snooze !in 1..60) return Result.failure(IllegalArgumentException("'snoozeMinutes' must be 1..60"))
+        val volumeRamp = obj.optBoolean("volumeRamp", defaultVolumeRamp)
+
+        return Result.success(
+            AlarmItem(
+                id = 0,
+                hour = hour,
+                minute = minute,
+                enabled = enabled,
+                daysMask = daysMask,
+                label = label,
+                ringtoneUri = null,
+                vibrate = vibrate,
+                snoozeMinutes = snooze,
+                volumeRamp = volumeRamp
+            )
+        )
+    }
+
+    fun applyPatchAlarm(existing: AlarmItem, rawBody: String): Result<AlarmItem> {
+        val obj = try {
+            JSONObject(rawBody)
+        } catch (_: Exception) {
+            return Result.failure(IllegalArgumentException("Invalid JSON body"))
+        }
+
+        val hour = if (obj.has("hour")) {
+            val v = obj.optInt("hour", -1)
+            if (v !in 0..23) return Result.failure(IllegalArgumentException("'hour' must be 0..23"))
+            v
+        } else {
+            existing.hour
+        }
+
+        val minute = if (obj.has("minute")) {
+            val v = obj.optInt("minute", -1)
+            if (v !in 0..59) return Result.failure(IllegalArgumentException("'minute' must be 0..59"))
+            v
+        } else {
+            existing.minute
+        }
+
+        val daysMask = extractDaysMask(obj, fallback = existing.daysMask)
+            .getOrElse { return Result.failure(it) }
+        val enabled = if (obj.has("enabled")) obj.optBoolean("enabled", existing.enabled) else existing.enabled
+        val label = if (obj.has("label")) obj.optString("label", "").trim().take(80) else existing.label
+        val vibrate = if (obj.has("vibrate")) obj.optBoolean("vibrate", existing.vibrate) else existing.vibrate
+        val snooze = if (obj.has("snoozeMinutes")) {
+            val v = obj.optInt("snoozeMinutes", existing.snoozeMinutes)
+            if (v !in 1..60) return Result.failure(IllegalArgumentException("'snoozeMinutes' must be 1..60"))
+            v
+        } else {
+            existing.snoozeMinutes
+        }
+        val volumeRamp = if (obj.has("volumeRamp")) {
+            obj.optBoolean("volumeRamp", existing.volumeRamp)
+        } else {
+            existing.volumeRamp
+        }
+
+        return Result.success(
+            existing.copy(
+                hour = hour,
+                minute = minute,
+                enabled = enabled,
+                daysMask = daysMask,
+                label = label,
+                vibrate = vibrate,
+                snoozeMinutes = snooze,
+                volumeRamp = volumeRamp
+            )
+        )
+    }
+
+    private fun extractDaysMask(obj: JSONObject, fallback: Int): Result<Int> {
+        if (obj.has("days") && !obj.isNull("days")) {
+            val arr = obj.optJSONArray("days")
+                ?: return Result.failure(IllegalArgumentException("'days' must be a JSON array"))
+            return parseDaysArray(arr)
+        }
+        if (obj.has("daysMask")) {
+            val mask = obj.optInt("daysMask", -1)
+            if (mask !in 0..AlarmItem.ALL_DAYS) {
+                return Result.failure(IllegalArgumentException("'daysMask' must be 0..127"))
+            }
+            return Result.success(mask)
+        }
+        return Result.success(fallback)
+    }
+}

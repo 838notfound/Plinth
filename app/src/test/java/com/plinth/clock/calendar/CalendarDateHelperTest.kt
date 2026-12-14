@@ -111,4 +111,63 @@ class CalendarDateHelperTest {
         assertEquals(20261224, CalendarDateHelper.computeLookaheadEndDateKey(20261210, "14", utc))
         assertEquals(20261231, CalendarDateHelper.computeLookaheadEndDateKey(20261210, "month_end", utc))
     }
+
+    @Test
+    fun summarizeTodayUpcoming_prioritizesUpcomingTimedEventsAndDropsFinishedOnes() {
+        val t09 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T09:00:00Z")!!
+        val t10 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T10:00:00Z")!!
+        val t14 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T14:00:00Z")!!
+        val t15 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T15:00:00Z")!!
+        val t1230 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T12:30:00Z")!!
+        val t19 = CalendarDateHelper.parseRfc3339ToMillis("2026-12-10T19:00:00Z")!!
+
+        val finished = CalendarAgendaItem(
+            id = "e_past",
+            type = CalendarAgendaItemType.EVENT,
+            title = "Morning Standup",
+            sourceLabel = "Work",
+            startMillis = t09,
+            endMillis = t10,
+            allDay = false,
+            startDateKey = 20261210,
+            endDateKeyInclusive = 20261210,
+            colorHex = "#80CBC4"
+        )
+        val upcoming = CalendarAgendaItem(
+            id = "e_next",
+            type = CalendarAgendaItemType.EVENT,
+            title = "Design Review",
+            sourceLabel = "Work",
+            startMillis = t14,
+            endMillis = t15,
+            allDay = false,
+            startDateKey = 20261210,
+            endDateKeyInclusive = 20261210,
+            colorHex = "#80CBC4"
+        )
+        val birthday = CalendarAgendaItem(
+            id = "b_today",
+            type = CalendarAgendaItemType.BIRTHDAY,
+            title = "Alex's Birthday",
+            sourceLabel = "Birthday",
+            startMillis = CalendarDateHelper.dateKeyToStartMillis(20261210, utc),
+            endMillis = CalendarDateHelper.dateKeyToStartMillis(20261211, utc) - 1,
+            allDay = true,
+            startDateKey = 20261210,
+            endDateKeyInclusive = 20261210,
+            colorHex = "#FFD54F"
+        )
+
+        val midDay = CalendarDateHelper.summarizeTodayUpcoming(listOf(birthday, finished, upcoming), t1230, utc)
+        assertEquals(3, midDay.totalTodayCount)
+        assertEquals(listOf("e_next", "b_today"), midDay.upcomingItems.map { it.id })
+
+        val eveningOnlyTimed = CalendarDateHelper.summarizeTodayUpcoming(listOf(finished, upcoming), t19, utc)
+        assertEquals(2, eveningOnlyTimed.totalTodayCount)
+        assertTrue(eveningOnlyTimed.upcomingItems.isEmpty())
+
+        val emptyDay = CalendarDateHelper.summarizeTodayUpcoming(emptyList(), t19, utc)
+        assertEquals(0, emptyDay.totalTodayCount)
+        assertTrue(emptyDay.upcomingItems.isEmpty())
+    }
 }

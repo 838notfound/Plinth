@@ -219,4 +219,34 @@
             app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:title="@string/pref_cat_web_remote"
+        app:iconSpaceReserved="false">
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_web_server_enabled"
+            android:summary="@string/pref_summary_web_enabled"
+            android:title="@string/pref_title_web_enabled"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_web_server_enabled"
+            android:key="pref_web_server_url"
+            android:title="@string/pref_title_web_url"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_web_server_enabled"
+            android:key="pref_web_server_port_picker"
+            android:title="@string/pref_title_web_port"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:dependency="pref_web_server_enabled"
+            android:key="pref_web_server_pin_picker"
+            android:title="@string/pref_title_web_pin"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
 </PreferenceScreen>

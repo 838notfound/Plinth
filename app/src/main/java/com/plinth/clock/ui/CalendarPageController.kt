@@ -1,10 +1,11 @@
 package com.plinth.clock.ui
 
 import android.content.Context
-import android.content.Intent
-import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -29,18 +30,43 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class CalendarPageController(
     private val context: Context,
     private val binding: PageCalendarBinding,
-    private val onOpenSettings: () -> Unit
+    private val onOpenSettings: () -> Unit,
+    private val onSnapshotUpdated: (CalendarCacheSnapshot) -> Unit = {}
 ) {
 
     private val repository = CalendarRepository(context)
     private val authManager = GoogleAuthManager(context)
     private val syncClient = GoogleSyncClient(context)
+    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var accentColor: Int = ContextCompat.getColor(context, PlinthPrefs.getAccentOption(context).colorRes)
+    private val primaryText = ContextCompat.getColor(context, R.color.plinth_text_clock_default)
+    private val disabledText = ContextCompat.getColor(context, R.color.plinth_text_disabled)
+    private val amberColor = ContextCompat.getColor(context, R.color.plinth_accent_amber)
+    private val redColor = ContextCompat.getColor(context, R.color.plinth_accent_red)
+    private val taskColor = ContextCompat.getColor(context, R.color.plinth_accent_blue_grey)
+
+    private val typefaceRegular = Typeface.create("sans-serif", Typeface.NORMAL)
+    private val typefaceMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val strokeWidthPx = (1 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+    private val todayDrawableTemplate = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 2 * context.resources.displayMetrics.density
+        setColor(0x1AFFFFFF)
+        setStroke(strokeWidthPx, accentColor)
+    }
+
+    private val monthTitleFmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    private val dayHeaderFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
+    private val syncTime24Fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val syncTime12Fmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+
     private val agendaAdapter = AgendaAdapter(context, accentColor) { item ->
         showReadOnlyDetailsDialog(item)
     }
@@ -52,12 +78,15 @@ class CalendarPageController(
     private var displayedMonthOneBased: Int = 1
     private var selectedDateKey: Int? = null
     private var isSyncing = false
-    private var cachedSnapshot = repository.loadSnapshot()
+    private var cachedSnapshot = CalendarCacheSnapshot(emptyList(), emptyList(), 0L, "")
+    private var lastGridSignature: String? = null
+    private var lastAgendaSignature: String? = null
 
     private data class DayCellRef(
         val binding: ItemCalendarDayBinding,
         var dateKey: Int = 0,
-        var monthOffset: Int = 0
+        var monthOffset: Int = 0,
+        var visualState: Int = -1
     )
 
     init {
@@ -69,6 +98,9 @@ class CalendarPageController(
         buildMonthGrid()
 
         binding.recyclerAgenda.layoutManager = LinearLayoutManager(context)
+        binding.recyclerAgenda.setHasFixedSize(true)
+        binding.recyclerAgenda.setItemViewCacheSize(16)
+        binding.recyclerAgenda.itemAnimator = null
         binding.recyclerAgenda.adapter = agendaAdapter
 
         binding.btnMonthPrev.setOnClickListener { shiftMonth(-1) }
@@ -81,38 +113,77 @@ class CalendarPageController(
         binding.btnCalendarSync.setOnClickListener { triggerSync(manual = true) }
         binding.btnCalendarSettings.setOnClickListener { onOpenSettings() }
         binding.btnConnectGoogleInline.setOnClickListener { onOpenSettings() }
+        applyAccentToHeaderViews(accentColor)
+    }
+
+    fun saveState(outState: Bundle) {
+        outState.putInt(STATE_CAL_YEAR, displayedYear)
+        outState.putInt(STATE_CAL_MONTH, displayedMonthOneBased)
+        outState.putInt(STATE_CAL_SELECTED_DATE, selectedDateKey ?: -1)
+    }
+
+    fun restoreState(savedState: Bundle?) {
+        if (savedState == null) return
+        val y = savedState.getInt(STATE_CAL_YEAR, -1)
+        val m = savedState.getInt(STATE_CAL_MONTH, -1)
+        if (y > 0 && m in 1..12) {
+            displayedYear = y
+            displayedMonthOneBased = m
+        }
+        val sel = savedState.getInt(STATE_CAL_SELECTED_DATE, -1)
+        selectedDateKey = if (sel > 0) sel else null
+        invalidateRenderCacheAndRender()
     }
 
     fun applyAccent(color: Int) {
+        if (accentColor == color) return
         accentColor = color
+        applyAccentToHeaderViews(color)
+        agendaAdapter.updateAccentColor(color)
+        invalidateRenderCacheAndRender()
+    }
+
+    private fun applyAccentToHeaderViews(color: Int) {
+        todayDrawableTemplate.setStroke(strokeWidthPx, color)
         binding.btnCalendarToday.setTextColor(color)
         binding.textAgendaHeader.setTextColor(color)
         binding.btnConnectGoogleInline.setTextColor(color)
         val ctaBg = binding.btnConnectGoogleInline.background.mutate() as? GradientDrawable
-        ctaBg?.setStroke((1 * context.resources.displayMetrics.density).toInt(), color)
-        agendaAdapter.updateAccentColor(color)
-        renderAll()
+        ctaBg?.setStroke(strokeWidthPx, color)
     }
 
-    fun reloadFromCacheAndMaybeSync() {
-        cachedSnapshot = repository.loadSnapshot()
-        updateWeekdayHeaderLabels()
-        renderAll()
-
-        if (authManager.isSignedIn()) {
-            val intervalMin = PlinthPrefs.getCalendarSyncIntervalMinutes(context)
-            if (intervalMin > 0) {
-                val ageMs = System.currentTimeMillis() - cachedSnapshot.lastSyncMillis
-                if (cachedSnapshot.lastSyncMillis == 0L || ageMs >= intervalMin * 60_000L) {
-                    triggerSync(manual = false)
+    /**
+     * Loads the offline JSON cache off the main thread and renders Page 1 proactively while
+     * the user is on the clock so swiping across never stalls on disk I/O or layout work.
+     */
+    fun loadCacheAsync(andSyncIfStale: Boolean = false) {
+        ioExecutor.execute {
+            val loaded = repository.loadSnapshot()
+            mainHandler.post {
+                cachedSnapshot = loaded
+                updateWeekdayHeaderLabels()
+                renderAll()
+                onSnapshotUpdated(loaded)
+                if (andSyncIfStale) {
+                    syncIfStale()
                 }
             }
         }
     }
 
+    fun syncIfStale() {
+        if (isSyncing || !authManager.isSignedIn()) return
+        val intervalMin = PlinthPrefs.getCalendarSyncIntervalMinutes(context)
+        if (intervalMin > 0) {
+            val ageMs = System.currentTimeMillis() - cachedSnapshot.lastSyncMillis
+            if (cachedSnapshot.lastSyncMillis == 0L || ageMs >= intervalMin * 60_000L) {
+                triggerSync(manual = false)
+            }
+        }
+    }
+
     fun refreshFromCacheOnly() {
-        cachedSnapshot = repository.loadSnapshot()
-        renderAll()
+        loadCacheAsync(andSyncIfStale = false)
     }
 
     fun triggerSync(manual: Boolean) {
@@ -130,8 +201,7 @@ class CalendarPageController(
         syncClient.syncNowAsync { result ->
             isSyncing = false
             binding.btnCalendarSync.alpha = 1.0f
-            cachedSnapshot = repository.loadSnapshot()
-            renderAll()
+            loadCacheAsync(andSyncIfStale = false)
 
             if (manual) {
                 val msg = if (result.success) {
@@ -144,6 +214,15 @@ class CalendarPageController(
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun invalidateRenderCacheAndRender() {
+        lastGridSignature = null
+        lastAgendaSignature = null
+        for (ref in dayCells) {
+            ref.visualState = -1
+        }
+        renderAll()
     }
 
     private fun shiftMonth(deltaMonths: Int) {
@@ -175,7 +254,7 @@ class CalendarPageController(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                 gravity = Gravity.CENTER
                 textSize = 11f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                typeface = typefaceMedium
                 setTextColor(secondary)
             }
             weekdayViews.add(tv)
@@ -192,7 +271,9 @@ class CalendarPageController(
             arrayOf("S", "M", "T", "W", "T", "F", "S")
         }
         for (i in 0 until 7) {
-            weekdayViews[i].text = labels[i]
+            if (weekdayViews[i].text != labels[i]) {
+                weekdayViews[i].text = labels[i]
+            }
         }
     }
 
@@ -240,6 +321,11 @@ class CalendarPageController(
     private fun renderMonthGrid() {
         val nowCal = Calendar.getInstance()
         val todayKey = CalendarDateHelper.toDateKey(nowCal)
+        val weekStartMonday = PlinthPrefs.isCalendarWeekStartMonday(context)
+        val signature = "${displayedYear}-${displayedMonthOneBased}|$todayKey|$selectedDateKey|$weekStartMonday|$accentColor|${cachedSnapshot.lastSyncMillis}|${cachedSnapshot.items.size}"
+        if (signature == lastGridSignature) return
+        lastGridSignature = signature
+
         val isCurrentMonth = displayedYear == nowCal.get(Calendar.YEAR) &&
             displayedMonthOneBased == (nowCal.get(Calendar.MONTH) + 1)
 
@@ -249,11 +335,10 @@ class CalendarPageController(
             set(Calendar.DAY_OF_MONTH, 1)
         }
         binding.textCalendarMonthTitle.text =
-            SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(monthCal.time).uppercase(Locale.getDefault())
+            monthTitleFmt.format(monthCal.time).uppercase(Locale.getDefault())
         binding.btnCalendarToday.visibility = if (!isCurrentMonth || selectedDateKey != null) View.VISIBLE else View.GONE
 
-        val firstDayOfWeek = monthCal.get(Calendar.DAY_OF_WEEK) // Sun=1..Sat=7
-        val weekStartMonday = PlinthPrefs.isCalendarWeekStartMonday(context)
+        val firstDayOfWeek = monthCal.get(Calendar.DAY_OF_WEEK)
         val leadingEmpty = if (weekStartMonday) {
             (firstDayOfWeek - Calendar.MONDAY + 7) % 7
         } else {
@@ -270,14 +355,7 @@ class CalendarPageController(
             monthOneBased = displayedMonthOneBased
         )
 
-        val primaryText = ContextCompat.getColor(context, R.color.plinth_text_clock_default)
-        val disabledText = ContextCompat.getColor(context, R.color.plinth_text_disabled)
-        val birthdayColor = if (accentColor == ContextCompat.getColor(context, R.color.plinth_accent_amber)) {
-            ContextCompat.getColor(context, R.color.plinth_accent_red)
-        } else {
-            ContextCompat.getColor(context, R.color.plinth_accent_amber)
-        }
-        val taskColor = ContextCompat.getColor(context, R.color.plinth_accent_blue_grey)
+        val birthdayColor = if (accentColor == amberColor) redColor else amberColor
 
         for (i in 0 until 42) {
             val ref = dayCells[i]
@@ -295,28 +373,43 @@ class CalendarPageController(
             ref.dateKey = key
             ref.monthOffset = monthOffset
             val cell = ref.binding
-            cell.textDayNumber.text = cellDay.toString()
+            val dayStr = cellDay.toString()
+            if (cell.textDayNumber.text != dayStr) {
+                cell.textDayNumber.text = dayStr
+            }
 
             val isToday = key == todayKey
             val isSelected = selectedDateKey == key
+            val newVisualState = when {
+                isToday -> 3
+                isSelected -> 2
+                monthOffset == 0 -> 1
+                else -> 0
+            }
 
-            when {
-                isToday -> {
-                    val todayDrawable = ContextCompat.getDrawable(context, R.drawable.bg_calendar_today)?.mutate() as? GradientDrawable
-                    todayDrawable?.setStroke((1 * context.resources.displayMetrics.density).toInt(), accentColor)
-                    cell.root.background = todayDrawable
-                    cell.textDayNumber.setTextColor(accentColor)
-                    cell.textDayNumber.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                }
-                isSelected -> {
-                    cell.root.setBackgroundResource(R.drawable.bg_calendar_selected)
-                    cell.textDayNumber.setTextColor(primaryText)
-                    cell.textDayNumber.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                }
-                else -> {
-                    cell.root.setBackgroundResource(0)
-                    cell.textDayNumber.setTextColor(if (monthOffset == 0) primaryText else disabledText)
-                    cell.textDayNumber.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            if (ref.visualState != newVisualState) {
+                ref.visualState = newVisualState
+                when (newVisualState) {
+                    3 -> {
+                        cell.root.background = todayDrawableTemplate
+                        cell.textDayNumber.setTextColor(accentColor)
+                        cell.textDayNumber.typeface = typefaceMedium
+                    }
+                    2 -> {
+                        cell.root.setBackgroundResource(R.drawable.bg_calendar_selected)
+                        cell.textDayNumber.setTextColor(primaryText)
+                        cell.textDayNumber.typeface = typefaceMedium
+                    }
+                    1 -> {
+                        cell.root.setBackgroundResource(0)
+                        cell.textDayNumber.setTextColor(primaryText)
+                        cell.textDayNumber.typeface = typefaceRegular
+                    }
+                    else -> {
+                        cell.root.setBackgroundResource(0)
+                        cell.textDayNumber.setTextColor(disabledText)
+                        cell.textDayNumber.typeface = typefaceRegular
+                    }
                 }
             }
 
@@ -338,6 +431,12 @@ class CalendarPageController(
         val todayKey = CalendarDateHelper.toDateKey(now)
         val lookaheadOption = PlinthPrefs.getCalendarLookaheadOption(context)
         val includeUndated = PlinthPrefs.includeUndatedTasks(context) && PlinthPrefs.isSyncTasksEnabled(context)
+        val use24h = PlinthPrefs.use24Hour(context)
+        val isSignedIn = authManager.isSignedIn()
+
+        val signature = "$todayKey|$selectedDateKey|$lookaheadOption|$includeUndated|$use24h|$isSignedIn|$accentColor|${cachedSnapshot.lastSyncMillis}|${cachedSnapshot.items.size}"
+        if (signature == lastAgendaSignature) return
+        lastAgendaSignature = signature
 
         val selected = selectedDateKey
         val filteredItems = if (selected != null) {
@@ -352,10 +451,9 @@ class CalendarPageController(
         }
 
         if (!isSyncing) {
-            binding.textAgendaSyncStatus.text = formatSyncStatus(cachedSnapshot)
+            binding.textAgendaSyncStatus.text = formatSyncStatus(cachedSnapshot, isSignedIn, use24h)
         }
 
-        val isSignedIn = authManager.isSignedIn()
         if (filteredItems.isEmpty()) {
             binding.recyclerAgenda.visibility = View.GONE
             binding.emptyAgendaContainer.visibility = View.VISIBLE
@@ -414,18 +512,18 @@ class CalendarPageController(
         else -> context.getString(R.string.calendar_header_14d)
     }
 
-    private fun formatSyncStatus(snapshot: CalendarCacheSnapshot): String {
-        if (!authManager.isSignedIn()) return context.getString(R.string.calendar_status_not_connected)
+    private fun formatSyncStatus(snapshot: CalendarCacheSnapshot, isSignedIn: Boolean, use24h: Boolean): String {
+        if (!isSignedIn) return context.getString(R.string.calendar_status_not_connected)
         if (snapshot.lastSyncMillis <= 0L) return context.getString(R.string.calendar_status_never_synced)
-        val pattern = if (PlinthPrefs.use24Hour(context)) "HH:mm" else "h:mm a"
-        val timeText = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(snapshot.lastSyncMillis))
+        val fmt = if (use24h) syncTime24Fmt else syncTime12Fmt
+        val timeText = fmt.format(Date(snapshot.lastSyncMillis))
         return context.getString(R.string.calendar_status_synced_at, timeText)
     }
 
     private fun formatDayHeaderLabel(dateKey: Int, todayKey: Int): String {
         val tomorrowKey = CalendarDateHelper.addDaysToDateKey(todayKey, 1)
         val date = Date(CalendarDateHelper.dateKeyToStartMillis(dateKey))
-        val dateStr = SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(date).uppercase(Locale.getDefault())
+        val dateStr = dayHeaderFmt.format(date).uppercase(Locale.getDefault())
         return when (dateKey) {
             todayKey -> "TODAY · $dateStr"
             tomorrowKey -> "TOMORROW · $dateStr"
@@ -477,5 +575,11 @@ class CalendarPageController(
             .setMessage(details.toString())
             .setPositiveButton(R.string.action_ok, null)
             .show()
+    }
+
+    companion object {
+        private const val STATE_CAL_YEAR = "state_cal_year"
+        private const val STATE_CAL_MONTH = "state_cal_month"
+        private const val STATE_CAL_SELECTED_DATE = "state_cal_selected_date"
     }
 }

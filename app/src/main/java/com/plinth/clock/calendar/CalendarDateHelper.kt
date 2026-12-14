@@ -7,6 +7,14 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
+ * Summary of items scheduled for today relative to [nowMillis], prioritized for the desk clock.
+ */
+data class TodayUpcomingSummary(
+    val upcomingItems: List<CalendarAgendaItem>,
+    val totalTodayCount: Int
+)
+
+/**
  * Pure API-24-compatible date/time utilities and agenda query helpers (no java.time).
  */
 object CalendarDateHelper {
@@ -225,6 +233,41 @@ object CalendarDateHelper {
                 .thenBy { it.startMillis }
                 .thenBy { it.title.lowercase(Locale.US) }
         )
+    }
+
+    /**
+     * Filters today's items to active/upcoming ones relative to [nowMillis], placing timed events
+     * before all-day entries, birthdays, and tasks for the bedside clock summary.
+     */
+    fun summarizeTodayUpcoming(
+        items: List<CalendarAgendaItem>,
+        nowMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): TodayUpcomingSummary {
+        val nowCal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMillis }
+        val todayKey = toDateKey(nowCal)
+        val todayItems = filterForSpecificDay(items, todayKey)
+        val remaining = todayItems.filter { item ->
+            if (!item.allDay && item.type == CalendarAgendaItemType.EVENT) {
+                val cutoff = maxOf(item.endMillis, item.startMillis + 60_000L)
+                cutoff > nowMillis
+            } else {
+                true
+            }
+        }.sortedWith(
+            compareBy<CalendarAgendaItem> { if (!it.allDay && it.type == CalendarAgendaItemType.EVENT) 0 else 1 }
+                .thenBy {
+                    when {
+                        !it.allDay -> 0
+                        it.type == CalendarAgendaItemType.EVENT -> 1
+                        it.type == CalendarAgendaItemType.BIRTHDAY -> 2
+                        else -> 3
+                    }
+                }
+                .thenBy { it.startMillis }
+                .thenBy { it.title.lowercase(Locale.US) }
+        )
+        return TodayUpcomingSummary(upcomingItems = remaining, totalTodayCount = todayItems.size)
     }
 
     fun buildMarkersForMonth(

@@ -36,12 +36,51 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:ellipsize="end"
                 android:fontFamily="sans-serif-medium"
                 android:letterSpacing="0.12"
+                android:maxLines="1"
                 android:text="@string/app_name"
                 android:textAllCaps="true"
                 android:textColor="@color/plinth_text_primary"
                 android:textSize="15sp" />
+
+            <LinearLayout
+                android:id="@+id/row_overlay_battery"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/plinth_space_sm"
+                android:paddingEnd="@dimen/plinth_space_sm">
+
+                <ImageView
+                    android:id="@+id/icon_battery"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_battery_std"
+                    app:tint="@color/plinth_text_secondary" />
+
+                <TextView
+                    android:id="@+id/text_battery"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:fontFamily="sans-serif"
+                    android:fontFeatureSettings="tnum"
+                    android:maxLines="1"
+                    android:textColor="@color/plinth_text_secondary"
+                    android:textSize="13sp"
+                    tools:text="88% · Charging" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="@dimen/plinth_divider_thickness"
+                android:layout_height="24dp"
+                android:layout_marginStart="@dimen/plinth_space_xs"
+                android:layout_marginEnd="@dimen/plinth_space_xs"
+                android:background="@color/plinth_divider" />
 
             <TextView
                 android:id="@+id/btn_alarms"

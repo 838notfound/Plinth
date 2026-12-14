@@ -56,6 +56,12 @@ object PlinthPrefs {
     const val KEY_CALENDAR_SYNC_INTERVAL_MIN = "pref_calendar_sync_interval_min"
     const val KEY_CALENDAR_HIDDEN_IDS = "pref_calendar_hidden_ids"
 
+    const val KEY_WEB_SERVER_ENABLED = "pref_web_server_enabled"
+    const val KEY_WEB_SERVER_PORT = "pref_web_server_port"
+    const val KEY_WEB_SERVER_PIN = "pref_web_server_pin"
+
+    const val DEFAULT_WEB_SERVER_PORT = 8420
+
     const val NON_ROOT_BLACK_SCREEN = "black_screen"
     const val NON_ROOT_DISPLAY_SLEEP = "display_sleep"
 
@@ -194,5 +200,30 @@ object PlinthPrefs {
 
     fun setHiddenCalendarIds(context: Context, hiddenIds: Set<String>) {
         prefs(context).edit().putStringSet(KEY_CALENDAR_HIDDEN_IDS, hiddenIds.toSet()).apply()
+    }
+
+    fun isWebServerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WEB_SERVER_ENABLED, true)
+
+    fun getPreferredWebServerPort(context: Context): Int {
+        val raw = prefs(context).all[KEY_WEB_SERVER_PORT]
+        val parsed = when (raw) {
+            is Int -> raw
+            is String -> raw.toIntOrNull()
+            else -> null
+        } ?: DEFAULT_WEB_SERVER_PORT
+        return if (parsed == 0 || parsed in 1024..65535) parsed else DEFAULT_WEB_SERVER_PORT
+    }
+
+    fun setPreferredWebServerPort(context: Context, port: Int) {
+        val safe = if (port == 0 || port in 1024..65535) port else DEFAULT_WEB_SERVER_PORT
+        prefs(context).edit().putInt(KEY_WEB_SERVER_PORT, safe).apply()
+    }
+
+    fun getWebServerPin(context: Context): String =
+        prefs(context).getString(KEY_WEB_SERVER_PIN, "")?.trim().orEmpty()
+
+    fun setWebServerPin(context: Context, pin: String) {
+        prefs(context).edit().putString(KEY_WEB_SERVER_PIN, pin.trim()).apply()
     }
 }

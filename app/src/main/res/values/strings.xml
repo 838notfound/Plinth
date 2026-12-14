@@ -12,8 +12,11 @@
     <string name="clock_no_alarms">No alarms set</string>
     <string name="clock_battery_pct">%1$d%%</string>
     <string name="clock_battery_charging">%1$d%% · Charging</string>
-    <string name="clock_ambient_armed">Ambient %1$s–%2$s</string>
-    <string name="clock_ambient_off">Ambient off</string>
+    <string name="clock_today_header">Today</string>
+    <string name="clock_today_no_events">No events for today</string>
+    <string name="clock_today_no_more_events">No more events today</string>
+    <string name="clock_today_next_single">Next: %1$s</string>
+    <string name="clock_today_next_more">+%1$d more · %2$s</string>
     <string name="clock_blackout_hint">Double-tap to exit blackout</string>
     <string name="clock_brightness_pct">%1$d%%</string>
 
@@ -162,8 +165,28 @@
     <string name="pref_root_test_ok">Backlight restored cleanly on %1$s</string>
     <string name="pref_root_test_fail">Backlight test failed: %1$s</string>
 
+    <string name="alarms_web_subtitle">Remote Web UI: %1$s</string>
+
     <string name="pref_cat_alarms">Alarms</string>
     <string name="pref_title_default_snooze">Default snooze duration</string>
     <string name="pref_title_default_ramp">Default gentle fade-in (30s)</string>
     <string name="pref_summary_default_ramp">Gradually ramp alarm volume over 30 seconds for new alarms</string>
+
+    <string name="pref_cat_web_remote">Local Network Web UI &amp; API</string>
+    <string name="pref_title_web_enabled">Enable LAN Alarm Web UI</string>
+    <string name="pref_summary_web_enabled">Host a local web dashboard and REST API while Plinth runs</string>
+    <string name="pref_title_web_url">Server address</string>
+    <string name="pref_web_url_stopped">Stopped — enable above or return to clock screen</string>
+    <string name="pref_web_url_summary">%1$s (tap to copy)</string>
+    <string name="pref_web_url_copied">Copied %1$s</string>
+    <string name="pref_title_web_port">Preferred port</string>
+    <string name="pref_web_port_auto">Automatic (OS assigns a free port)</string>
+    <string name="pref_web_port_value">%1$d (falls back to a free port if busy)</string>
+    <string name="pref_web_port_hint">1024–65535 (or 0 for auto)</string>
+    <string name="pref_web_port_invalid">Enter 0 for automatic or a port between 1024 and 65535</string>
+    <string name="pref_title_web_pin">Optional API &amp; Web PIN</string>
+    <string name="pref_web_pin_unset">Open on local Wi-Fi (no PIN)</string>
+    <string name="pref_web_pin_set">PIN protection enabled (X-Plinth-Pin / Web UI)</string>
+    <string name="pref_web_pin_hint">Enter PIN (leave blank for open LAN access)</string>
+    <string name="action_clear">Clear</string>
 </resources>

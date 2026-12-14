@@ -2,7 +2,10 @@ package com.plinth.clock.ui
 
 import android.app.Activity
 import android.app.TimePickerDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.media.RingtoneManager
@@ -25,6 +28,8 @@ import com.plinth.clock.databinding.ActivityAlarmListBinding
 import com.plinth.clock.databinding.DialogAlarmEditBinding
 import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
+import com.plinth.clock.server.AlarmWebServer
+import com.plinth.clock.server.AlarmWebServerState
 
 class AlarmListActivity : AppCompatActivity() {
 
@@ -34,6 +39,12 @@ class AlarmListActivity : AppCompatActivity() {
     private var currentAccent: AccentOption = AccentOption.TEAL
 
     private var pendingRingtoneCallback: ((String?) -> Unit)? = null
+
+    private val alarmsChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshList()
+        }
+    }
 
     private val ringtoneLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -98,9 +109,30 @@ class AlarmListActivity : AppCompatActivity() {
         refreshList()
     }
 
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(alarmsChangedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(alarmsChangedReceiver, filter)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        val url = AlarmWebServerState.getPrimaryUrl()
+        binding.toolbar.subtitle = if (url != null) getString(R.string.alarms_web_subtitle, url) else null
         refreshList()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try {
+            unregisterReceiver(alarmsChangedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
     }
 
     private fun refreshList() {

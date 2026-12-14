@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plinth · Remote Alarms</title>
+<style>
+  :root {
+    --bg: #303030;
+    --toolbar: #212121;
+    --card: #424242;
+    --accent: #80CBC4;
+    --danger: #E57373;
+    --text: #FFFFFF;
+    --text2: rgba(255,255,255,0.70);
+    --muted: rgba(255,255,255,0.54);
+    --divider: rgba(255,255,255,0.12);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Roboto, "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.4;
+  }
+  header {
+    background: var(--toolbar);
+    padding: 14px 20px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .status-line {
+    font-size: 13px;
+    color: var(--text2);
+    font-variant-numeric: tabular-nums;
+  }
+  main {
+    max-width: 760px;
+    margin: 20px auto;
+    padding: 0 16px 88px;
+  }
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .next-banner {
+    background: var(--toolbar);
+    border-left: 3px solid var(--accent);
+    padding: 10px 14px;
+    border-radius: 2px;
+    font-size: 13px;
+    color: var(--text2);
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    border: 0;
+    border-radius: 2px;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    background: var(--card);
+    color: var(--text);
+  }
+  button.primary {
+    background: var(--accent);
+    color: #212121;
+  }
+  button.danger {
+    color: var(--danger);
+    background: transparent;
+  }
+  button.flat {
+    background: transparent;
+    color: var(--accent);
+  }
+  .alarm-card {
+    background: var(--card);
+    border-radius: 2px;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.32);
+    padding: 14px 16px;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .alarm-card.disabled .alarm-time,
+  .alarm-card.disabled .alarm-sub {
+    color: var(--muted);
+  }
+  .alarm-time {
+    font-size: 32px;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+  .alarm-sub {
+    font-size: 13px;
+    color: var(--text2);
+    margin-top: 4px;
+  }
+  .alarm-meta {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+  .card-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .switch {
+    position: relative;
+    display: inline-block;
+    width: 44px;
+    height: 24px;
+  }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider {
+    position: absolute;
+    inset: 0;
+    background: #616161;
+    border-radius: 12px;
+    transition: .18s;
+    cursor: pointer;
+  }
+  .slider:before {
+    content: "";
+    position: absolute;
+    height: 18px;
+    width: 18px;
+    left: 3px;
+    top: 3px;
+    background: #fff;
+    border-radius: 50%;
+    transition: .18s;
+  }
+  .switch input:checked + .slider { background: rgba(128,203,196,0.55); }
+  .switch input:checked + .slider:before {
+    transform: translateX(20px);
+    background: var(--accent);
+  }
+  .panel {
+    background: var(--card);
+    border-radius: 2px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .panel h2 {
+    margin: 0 0 14px;
+    font-size: 16px;
+    font-weight: 500;
+  }
+  .form-row {
+    margin-bottom: 14px;
+  }
+  .form-row label {
+    display: block;
+    font-size: 12px;
+    color: var(--text2);
+    margin-bottom: 6px;
+  }
+  input[type="time"], input[type="text"], input[type="password"], select {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1px solid var(--divider);
+    border-radius: 2px;
+    background: #303030;
+    color: var(--text);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .days-row {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+  }
+  .day-btn {
+    padding: 9px 0;
+    background: #303030;
+    border: 1px solid var(--divider);
+    color: var(--text2);
+    font-size: 12px;
+  }
+  .day-btn.active {
+    background: var(--accent);
+    color: #212121;
+    border-color: var(--accent);
+  }
+  .presets {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+  }
+  .presets button {
+    padding: 5px 10px;
+    font-size: 11px;
+    background: #303030;
+  }
+  .checks {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    color: var(--text);
+    margin: 0;
+  }
+  .actions-end {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 36px 12px;
+    font-size: 14px;
+  }
+  .hidden { display: none !important; }
+  .error-banner {
+    background: #5D2A2A;
+    color: #FFCDD2;
+    padding: 10px 14px;
+    border-radius: 2px;
+    margin-bottom: 14px;
+    font-size: 13px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">Plinth · Alarms</div>
+    <div class="status-line" id="device-status">Connecting…</div>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <button onclick="refreshAll()">Refresh</button>
+    <button class="primary" onclick="openEditor(null)">+ New Alarm</button>
+  </div>
+</header>
+
+<main>
+  <div id="error-box" class="error-banner hidden"></div>
+
+  <div id="pin-panel" class="panel hidden">
+    <h2>Enter Plinth PIN</h2>
+    <div class="form-row">
+      <label for="pin-input">PIN configured on device</label>
+      <input id="pin-input" type="password" placeholder="PIN">
+    </div>
+    <div class="actions-end">
+      <button class="primary" onclick="savePin()">Unlock</button>
+    </div>
+  </div>
+
+  <div class="toolbar-actions">
+    <div class="next-banner" id="next-alarm-banner">No upcoming alarms</div>
+  </div>
+
+  <div id="editor-panel" class="panel hidden">
+    <h2 id="editor-title">New Alarm</h2>
+    <div class="form-row">
+      <label for="alarm-time">Time</label>
+      <input id="alarm-time" type="time" value="07:00">
+    </div>
+    <div class="form-row">
+      <label>Repeat</label>
+      <div class="days-row" id="days-grid"></div>
+      <div class="presets">
+        <button type="button" onclick="setMask(0)">Once</button>
+        <button type="button" onclick="setMask(31)">Weekdays</button>
+        <button type="button" onclick="setMask(96)">Weekends</button>
+        <button type="button" onclick="setMask(127)">Every day</button>
+      </div>
+    </div>
+    <div class="form-row">
+      <label for="alarm-label">Label</label>
+      <input id="alarm-label" type="text" maxlength="80" placeholder="Optional label">
+    </div>
+    <div class="form-row">
+      <label for="alarm-snooze">Snooze duration</label>
+      <select id="alarm-snooze">
+        <option value="5">5 minutes</option>
+        <option value="9" selected>9 minutes</option>
+        <option value="10">10 minutes</option>
+        <option value="15">15 minutes</option>
+        <option value="20">20 minutes</option>
+        <option value="30">30 minutes</option>
+      </select>
+    </div>
+    <div class="form-row checks">
+      <label><input id="alarm-vibrate" type="checkbox" checked> Vibrate</label>
+      <label><input id="alarm-ramp" type="checkbox" checked> Gentle fade-in (30s)</label>
+    </div>
+    <div class="actions-end">
+      <button type="button" class="flat" onclick="closeEditor()">Cancel</button>
+      <button type="button" class="primary" onclick="saveAlarm()">Save</button>
+    </div>
+  </div>
+
+  <div id="alarms-list"></div>
+</main>
+
+<script>
+const DAY_LABELS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+let currentStatus = null;
+let alarmsCache = [];
+let editingId = null;
+let editMask = 0;
+
+function getPin() { return localStorage.getItem("plinth_pin") || ""; }
+function savePin() {
+  localStorage.setItem("plinth_pin", document.getElementById("pin-input").value.trim());
+  document.getElementById("pin-panel").classList.add("hidden");
+  refreshAll();
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  const pin = getPin();
+  if (pin) headers["X-Plinth-Pin"] = pin;
+  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (res.status === 401 && data.error === "pin_required") {
+    document.getElementById("pin-panel").classList.remove("hidden");
+    throw new Error("PIN required");
+  }
+  if (!res.ok) throw new Error(data.message || ("HTTP " + res.status));
+  return data;
+}
+
+function showError(msg) {
+  const el = document.getElementById("error-box");
+  if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function formatAlarmTime(hour, minute, use24h) {
+  if (use24h) {
+    return String(hour).padStart(2,"0") + ":" + String(minute).padStart(2,"0");
+  }
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const h12 = (hour % 12) === 0 ? 12 : (hour % 12);
+  return h12 + ":" + String(minute).padStart(2,"0") + " " + suffix;
+}
+
+function renderDaysGrid() {
+  const grid = document.getElementById("days-grid");
+  grid.innerHTML = "";
+  DAY_LABELS.forEach((lbl, idx) => {
+    const bit = 1 << idx;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "day-btn" + ((editMask & bit) ? " active" : "");
+    btn.textContent = lbl;
+    btn.onclick = () => { editMask ^= bit; renderDaysGrid(); };
+    grid.appendChild(btn);
+  });
+}
+
+function setMask(mask) { editMask = mask; renderDaysGrid(); }
+
+function openEditor(alarm) {
+  editingId = alarm ? alarm.id : null;
+  document.getElementById("editor-title").textContent = alarm ? "Edit Alarm" : "New Alarm";
+  const h = alarm ? alarm.hour : 7;
+  const m = alarm ? alarm.minute : 0;
+  document.getElementById("alarm-time").value = String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0");
+  editMask = alarm ? alarm.daysMask : 0;
+  document.getElementById("alarm-label").value = alarm ? (alarm.label || "") : "";
+  document.getElementById("alarm-snooze").value = String(alarm ? alarm.snoozeMinutes : (currentStatus ? currentStatus.defaultSnoozeMinutes : 9));
+  document.getElementById("alarm-vibrate").checked = alarm ? !!alarm.vibrate : true;
+  document.getElementById("alarm-ramp").checked = alarm ? !!alarm.volumeRamp : (currentStatus ? !!currentStatus.defaultVolumeRamp : true);
+  renderDaysGrid();
+  document.getElementById("editor-panel").classList.remove("hidden");
+}
+
+function closeEditor() {
+  document.getElementById("editor-panel").classList.add("hidden");
+  editingId = null;
+}
+
+async function saveAlarm() {
+  try {
+    showError("");
+    const timeVal = document.getElementById("alarm-time").value || "07:00";
+    const [hh, mm] = timeVal.split(":").map(Number);
+    const payload = {
+      hour: hh,
+      minute: mm,
+      enabled: true,
+      daysMask: editMask,
+      label: document.getElementById("alarm-label").value.trim(),
+      snoozeMinutes: Number(document.getElementById("alarm-snooze").value),
+      vibrate: document.getElementById("alarm-vibrate").checked,
+      volumeRamp: document.getElementById("alarm-ramp").checked
+    };
+    if (editingId === null) {
+      await api("/api/v1/alarms", { method: "POST", body: JSON.stringify(payload) });
+    } else {
+      await api("/api/v1/alarms/" + editingId, { method: "PUT", body: JSON.stringify(payload) });
+    }
+    closeEditor();
+    await refreshAll();
+  } catch (e) { showError(e.message); }
+}
+
+async function toggleAlarm(id, enabled) {
+  try {
+    showError("");
+    await api("/api/v1/alarms/" + id + "/toggle", { method: "POST", body: JSON.stringify({ enabled }) });
+    await refreshAll();
+  } catch (e) { showError(e.message); }
+}
+
+async function deleteAlarm(id) {
+  if (!confirm("Delete this alarm?")) return;
+  try {
+    showError("");
+    await api("/api/v1/alarms/" + id, { method: "DELETE" });
+    await refreshAll();
+  } catch (e) { showError(e.message); }
+}
+
+function renderList() {
+  const container = document.getElementById("alarms-list");
+  if (!alarmsCache.length) {
+    container.innerHTML = '<div class="empty">No alarms scheduled. Tap "+ New Alarm" to create one.</div>';
+    return;
+  }
+  const use24h = currentStatus ? !!currentStatus.use24Hour : false;
+  container.innerHTML = "";
+  for (const a of alarmsCache) {
+    const card = document.createElement("div");
+    card.className = "alarm-card" + (a.enabled ? "" : " disabled");
+
+    const left = document.createElement("div");
+    const t = document.createElement("div");
+    t.className = "alarm-time";
+    t.textContent = formatAlarmTime(a.hour, a.minute, use24h);
+    left.appendChild(t);
+
+    const sub = document.createElement("div");
+    sub.className = "alarm-sub";
+    sub.textContent = a.label ? (a.label + " · " + a.daysSummary) : a.daysSummary;
+    left.appendChild(sub);
+
+    const meta = document.createElement("div");
+    meta.className = "alarm-meta";
+    const parts = ["Snooze " + a.snoozeMinutes + "m"];
+    if (a.volumeRamp) parts.push("Fade-in");
+    if (a.vibrate) parts.push("Vibrate");
+    meta.textContent = parts.join(" · ");
+    left.appendChild(meta);
+
+    const right = document.createElement("div");
+    right.className = "card-controls";
+
+    const sw = document.createElement("label");
+    sw.className = "switch";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!a.enabled;
+    cb.onchange = () => toggleAlarm(a.id, cb.checked);
+    const sl = document.createElement("span");
+    sl.className = "slider";
+    sw.appendChild(cb);
+    sw.appendChild(sl);
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "flat";
+    editBtn.textContent = "Edit";
+    editBtn.onclick = () => openEditor(a);
+
+    const delBtn = document.createElement("button");
+    delBtn.className = "danger";
+    delBtn.textContent = "Del";
+    delBtn.onclick = () => deleteAlarm(a.id);
+
+    right.appendChild(sw);
+    right.appendChild(editBtn);
+    right.appendChild(delBtn);
+
+    card.appendChild(left);
+    card.appendChild(right);
+    container.appendChild(card);
+  }
+}
+
+async function refreshAll() {
+  try {
+    showError("");
+    const [status, list] = await Promise.all([api("/api/v1/status"), api("/api/v1/alarms")]);
+    currentStatus = status;
+    alarmsCache = list.alarms || [];
+    const dt = new Date(status.deviceTimeMillis);
+    document.getElementById("device-status").textContent =
+      "Device time: " + dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
+      " · " + status.timezone;
+    const banner = document.getElementById("next-alarm-banner");
+    if (status.nextAlarm) {
+      const nt = new Date(status.nextAlarm.triggerMillis);
+      banner.textContent = "Next alarm: " +
+        nt.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
+        (status.nextAlarm.label ? (" · " + status.nextAlarm.label) : "") +
+        (status.nextAlarm.isSnooze ? " (Snoozed)" : "");
+    } else {
+      banner.textContent = "No upcoming alarms";
+    }
+    renderList();
+  } catch (e) {
+    if (e.message !== "PIN required") showError(e.message);
+  }
+}
+
+refreshAll();
+setInterval(refreshAll, 10000);
+</script>
+</body>
+</html>

@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.plinth.clock.R
 import com.plinth.clock.calendar.CalendarAgendaItem
@@ -25,23 +27,27 @@ class AgendaAdapter(
     private val context: Context,
     private val accentColor: Int,
     private val onItemClick: (CalendarAgendaItem) -> Unit
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+) : ListAdapter<AgendaRow, RecyclerView.ViewHolder>(AgendaDiffCallback) {
 
-    private val rows = ArrayList<AgendaRow>()
     private var currentAccentColor = accentColor
+    private var cachedUse24h = PlinthPrefs.use24Hour(context)
+    private val timeFormat24 = SimpleDateFormat("HH:mm", Locale.getDefault())
+    private val timeFormat12 = SimpleDateFormat("h:mm a", Locale.getDefault())
+    private val colorCache = HashMap<String, Int>(16)
 
     fun updateAccentColor(color: Int) {
-        currentAccentColor = color
-        notifyDataSetChanged()
+        if (currentAccentColor != color) {
+            currentAccentColor = color
+            notifyDataSetChanged()
+        }
     }
 
     fun submitRows(newRows: List<AgendaRow>) {
-        rows.clear()
-        rows.addAll(newRows)
-        notifyDataSetChanged()
+        cachedUse24h = PlinthPrefs.use24Hour(context)
+        submitList(newRows)
     }
 
-    override fun getItemViewType(position: Int): Int = when (rows[position]) {
+    override fun getItemViewType(position: Int): Int = when (getItem(position)) {
         is AgendaRow.DayHeader -> VIEW_TYPE_HEADER
         is AgendaRow.EventItem -> VIEW_TYPE_EVENT
     }
@@ -56,13 +62,11 @@ class AgendaAdapter(
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        when (val row = rows[position]) {
+        when (val row = getItem(position)) {
             is AgendaRow.DayHeader -> (holder as HeaderViewHolder).bind(row)
             is AgendaRow.EventItem -> (holder as EventViewHolder).bind(row.item)
         }
     }
-
-    override fun getItemCount(): Int = rows.size
 
     inner class HeaderViewHolder(private val binding: ItemAgendaHeaderBinding) :
         RecyclerView.ViewHolder(binding.root) {
@@ -76,44 +80,68 @@ class AgendaAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: CalendarAgendaItem) {
-            val use24h = PlinthPrefs.use24Hour(context)
             binding.textEventTitle.text = item.title
 
-            val barColor = parseColorSafe(item.colorHex, currentAccentColor)
+            val barColor = parseColorCached(item.colorHex, currentAccentColor)
             binding.viewEventColorBar.setBackgroundColor(barColor)
 
             binding.textEventTime.text = when {
                 item.type == CalendarAgendaItemType.BIRTHDAY -> context.getString(R.string.calendar_badge_birthday)
                 item.type == CalendarAgendaItemType.TASK -> context.getString(R.string.calendar_badge_task)
                 item.allDay -> context.getString(R.string.calendar_badge_all_day)
-                else -> formatTimeRange(item.startMillis, item.endMillis, use24h)
+                else -> formatTimeRange(item.startMillis, item.endMillis, cachedUse24h)
             }
 
-            val metaParts = ArrayList<String>(2)
-            if (item.sourceLabel.isNotBlank()) metaParts.add(item.sourceLabel)
-            if (item.location.isNotBlank()) metaParts.add(item.location)
-            binding.textEventMeta.text = metaParts.joinToString(" · ")
-            binding.textEventMeta.visibility = if (metaParts.isEmpty()) View.GONE else View.VISIBLE
+            val meta = when {
+                item.sourceLabel.isNotBlank() && item.location.isNotBlank() ->
+                    "${item.sourceLabel} · ${item.location}"
+                item.sourceLabel.isNotBlank() -> item.sourceLabel
+                item.location.isNotBlank() -> item.location
+                else -> ""
+            }
+            binding.textEventMeta.text = meta
+            binding.textEventMeta.visibility = if (meta.isEmpty()) View.GONE else View.VISIBLE
 
-            binding.root.setOnClickListener { onItemClick(item) }
+            binding.root.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    val row = getItem(pos)
+                    if (row is AgendaRow.EventItem) {
+                        onItemClick(row.item)
+                    }
+                }
+            }
         }
 
         private fun formatTimeRange(startMs: Long, endMs: Long, use24h: Boolean): String {
-            val pattern = if (use24h) "HH:mm" else "h:mm a"
-            val fmt = SimpleDateFormat(pattern, Locale.getDefault())
+            val fmt = if (use24h) timeFormat24 else timeFormat12
             val startStr = fmt.format(Date(startMs))
             if (endMs <= startMs) return startStr
             val endStr = fmt.format(Date(endMs))
             return "$startStr\n$endStr"
         }
 
-        private fun parseColorSafe(hex: String, fallback: Int): Int {
-            return try {
-                if (hex.isBlank()) fallback else Color.parseColor(hex)
+        private fun parseColorCached(hex: String, fallback: Int): Int {
+            if (hex.isBlank()) return fallback
+            return colorCache[hex] ?: try {
+                Color.parseColor(hex).also { colorCache[hex] = it }
             } catch (_: Exception) {
                 fallback
             }
         }
+    }
+
+    private object AgendaDiffCallback : DiffUtil.ItemCallback<AgendaRow>() {
+        override fun areItemsTheSame(oldItem: AgendaRow, newItem: AgendaRow): Boolean = when {
+            oldItem is AgendaRow.DayHeader && newItem is AgendaRow.DayHeader ->
+                oldItem.label == newItem.label
+            oldItem is AgendaRow.EventItem && newItem is AgendaRow.EventItem ->
+                oldItem.item.id == newItem.item.id
+            else -> false
+        }
+
+        override fun areContentsTheSame(oldItem: AgendaRow, newItem: AgendaRow): Boolean =
+            oldItem == newItem
     }
 
     companion object {

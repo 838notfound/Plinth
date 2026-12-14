@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -30,6 +32,10 @@ import com.plinth.clock.ambient.AmbientScheduleConfig
 import com.plinth.clock.ambient.AmbientScheduleEvaluator
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.ambient.ProximityWakeManager
+import com.plinth.clock.calendar.CalendarAgendaItem
+import com.plinth.clock.calendar.CalendarAgendaItemType
+import com.plinth.clock.calendar.CalendarCacheSnapshot
+import com.plinth.clock.calendar.CalendarDateHelper
 import com.plinth.clock.calendar.CalendarSyncScheduler
 import com.plinth.clock.calendar.GoogleSyncClient
 import com.plinth.clock.databinding.ActivityClockBinding
@@ -37,6 +43,8 @@ import com.plinth.clock.databinding.PageCalendarBinding
 import com.plinth.clock.databinding.PageClockBinding
 import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
+import com.plinth.clock.server.AlarmWebServer
+import com.plinth.clock.server.AlarmWebServerService
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -57,6 +65,7 @@ class ClockActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentAccent: AccentOption = AccentOption.TEAL
+    private var isActivityResumed = false
     private var controlsVisible = false
     private var displayState = DisplayState.NORMAL
     private var isQuickDimActive = false
@@ -65,10 +74,14 @@ class ClockActivity : AppCompatActivity() {
     private var burnInStepIndex = 0
     private var lastBurnInShiftTimeMs = 0L
     private var lastWindowBrightnessChangeMs = 0L
+    private var lastBatteryIntent: Intent? = null
+    private var lastCalendarSnapshot = CalendarCacheSnapshot(emptyList(), emptyList(), 0L, "")
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             updateClockAndDate()
+            updateNextAlarmDisplay()
+            updateTodayEventDisplay()
             evaluateAmbientSchedule()
         }
     }
@@ -85,9 +98,17 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
+    private val alarmsChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateNextAlarmDisplay()
+        }
+    }
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             updateClockAndDate()
+            updateNextAlarmDisplay()
+            updateTodayEventDisplay()
             maybeApplyBurnInShift()
             evaluateAmbientSchedule()
             scheduleNextTick()
@@ -127,6 +148,8 @@ class ClockActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val initialPage = savedInstanceState?.getInt(STATE_CURRENT_PAGE, 0) ?: 0
+        applyOrientationForPage(initialPage)
         currentAccent = PlinthPrefs.getAccentOption(this)
         setTheme(currentAccent.clockThemeRes)
         super.onCreate(savedInstanceState)
@@ -143,10 +166,15 @@ class ClockActivity : AppCompatActivity() {
             onOpenSettings = {
                 manualOverrideUntilScheduleExits = false
                 startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            onSnapshotUpdated = { snapshot ->
+                lastCalendarSnapshot = snapshot
+                updateTodayEventDisplay()
             }
         )
+        calendarController.restoreState(savedInstanceState)
 
-        setupViewPager()
+        setupViewPager(initialPage)
 
         proximityWakeManager = ProximityWakeManager(this) {
             runOnUiThread { handleProximityWakeWave() }
@@ -155,6 +183,7 @@ class ClockActivity : AppCompatActivity() {
         BacklightController.restoreIfStuckZeroOnStartup(this)
         BacklightController.warmUpIfEnabled(this)
         CalendarSyncScheduler.scheduleOrCancel(this)
+        AlarmWebServerService.syncServiceState(this)
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         applyImmersiveMode()
@@ -162,7 +191,7 @@ class ClockActivity : AppCompatActivity() {
         setupBlackoutGestures()
         applyAccentStyling()
         updateBrightnessUiAndWindow()
-        updateAmbientStatusDisplay()
+        updateTodayEventDisplay()
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -183,6 +212,16 @@ class ClockActivity : AppCompatActivity() {
         )
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::binding.isInitialized) {
+            outState.putInt(STATE_CURRENT_PAGE, binding.clockViewPager.currentItem)
+        }
+        if (::calendarController.isInitialized) {
+            calendarController.saveState(outState)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         val timeFilter = IntentFilter().apply {
@@ -199,16 +238,21 @@ class ClockActivity : AppCompatActivity() {
         updateBatteryUi(batteryIntent)
 
         val calFilter = IntentFilter(GoogleSyncClient.ACTION_CALENDAR_UPDATED)
+        val alarmsFilter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(calendarUpdateReceiver, calFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(alarmsChangedReceiver, alarmsFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(calendarUpdateReceiver, calFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(alarmsChangedReceiver, alarmsFilter)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
         val latestAccent = PlinthPrefs.getAccentOption(this)
         if (latestAccent != currentAccent) {
             recreate()
@@ -218,14 +262,15 @@ class ClockActivity : AppCompatActivity() {
         applyAccentStyling()
         updateClockAndDate()
         updateNextAlarmDisplay()
-        updateAmbientStatusDisplay()
+        updateTodayEventDisplay()
         updateBrightnessUiAndWindow()
-        calendarController.reloadFromCacheAndMaybeSync()
+        calendarController.loadCacheAsync(andSyncIfStale = true)
         evaluateAmbientSchedule()
         scheduleNextTick()
     }
 
     override fun onPause() {
+        isActivityResumed = false
         super.onPause()
         mainHandler.removeCallbacks(tickRunnable)
         mainHandler.removeCallbacks(hideControlsRunnable)
@@ -261,12 +306,21 @@ class ClockActivity : AppCompatActivity() {
             unregisterReceiver(calendarUpdateReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        try {
+            unregisterReceiver(alarmsChangedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             applyImmersiveMode()
+            if (displayState != DisplayState.AMBIENT_BLACKOUT) {
+                updateClockAndDate()
+                updateTodayEventDisplay()
+                scheduleNextTick()
+            }
         }
     }
 
@@ -280,16 +334,47 @@ class ClockActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun setupViewPager() {
+    private fun applyOrientationForPage(page: Int) {
+        val target = if (page == 1) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        if (requestedOrientation != target) {
+            requestedOrientation = target
+        }
+    }
+
+    private fun setupViewPager(initialPage: Int) {
         binding.clockViewPager.adapter = ClockPagerAdapter(
             listOf(clockPageBinding.root, calendarPageBinding.root)
         )
         binding.clockViewPager.offscreenPageLimit = 1
+        if (initialPage != 0) {
+            binding.clockViewPager.setCurrentItem(initialPage, false)
+        }
         binding.clockViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                if (position == 1) {
+                if (position == 1 && controlsVisible) {
                     setControlsVisible(false)
-                    calendarController.reloadFromCacheAndMaybeSync()
+                }
+            }
+
+            override fun onPageScrollStateChanged(state: Int) {
+                val isScrolling = state != ViewPager2.SCROLL_STATE_IDLE
+                val targetLayer = if (isScrolling) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE
+                if (clockPageBinding.root.layerType != targetLayer) {
+                    clockPageBinding.root.setLayerType(targetLayer, null)
+                }
+                if (calendarPageBinding.root.layerType != targetLayer) {
+                    calendarPageBinding.root.setLayerType(targetLayer, null)
+                }
+                if (state == ViewPager2.SCROLL_STATE_IDLE) {
+                    val page = binding.clockViewPager.currentItem
+                    applyOrientationForPage(page)
+                    if (page == 1) {
+                        calendarController.syncIfStale()
+                    }
                 }
             }
         })
@@ -409,6 +494,8 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
 
         setControlsVisible(false)
+        binding.clockViewPager.setCurrentItem(0, false)
+        applyOrientationForPage(0)
         binding.clockViewPager.isUserInputEnabled = false
         binding.blackoutOverlay.visibility = View.VISIBLE
         binding.textBlackoutHint.visibility = View.GONE
@@ -435,6 +522,7 @@ class ClockActivity : AppCompatActivity() {
         }
 
         proximityWakeManager.startListening()
+        scheduleNextTick()
     }
 
     private fun handleProximityWakeWave() {
@@ -445,6 +533,7 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
 
         binding.clockViewPager.setCurrentItem(0, false)
+        applyOrientationForPage(0)
         binding.clockViewPager.isUserInputEnabled = true
         binding.blackoutOverlay.visibility = View.GONE
         binding.textBlackoutHint.visibility = View.GONE
@@ -466,6 +555,8 @@ class ClockActivity : AppCompatActivity() {
 
         updateClockAndDate()
         updateNextAlarmDisplay()
+        updateTodayEventDisplay()
+        scheduleNextTick()
         scheduleProximityReBlackout()
     }
 
@@ -496,6 +587,10 @@ class ClockActivity : AppCompatActivity() {
             BacklightController.restoreOriginalBrightness(this)
         }
         updateBrightnessUiAndWindow()
+        updateClockAndDate()
+        updateNextAlarmDisplay()
+        updateTodayEventDisplay()
+        scheduleNextTick()
     }
 
     private fun showBlackoutHintBriefly() {
@@ -539,6 +634,9 @@ class ClockActivity : AppCompatActivity() {
         clockPageBinding.textDayOfWeek.setTextColor(accentColor)
         clockPageBinding.textClockAmpm.setTextColor(accentColor)
         calendarController.applyAccent(accentColor)
+        updateBatteryUi(lastBatteryIntent)
+        updateNextAlarmDisplay()
+        updateTodayEventDisplay()
     }
 
     private fun updateBrightnessUiAndWindow() {
@@ -597,7 +695,13 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private fun updateBatteryUi(intent: Intent?) {
-        if (intent == null) return
+        if (intent == null) {
+            binding.rowOverlayBattery.visibility = View.GONE
+            return
+        }
+        lastBatteryIntent = intent
+        binding.rowOverlayBattery.visibility = View.VISIBLE
+
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
         val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
         val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
@@ -605,13 +709,13 @@ class ClockActivity : AppCompatActivity() {
             status == BatteryManager.BATTERY_STATUS_FULL
 
         val pct = if (level >= 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 0
-        clockPageBinding.iconBattery.setImageResource(
+        binding.iconBattery.setImageResource(
             if (isCharging) R.drawable.ic_battery_charging else R.drawable.ic_battery_std
         )
         val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
         val secondaryColor = ContextCompat.getColor(this, R.color.plinth_text_secondary)
-        clockPageBinding.iconBattery.setColorFilter(if (isCharging) accentColor else secondaryColor)
-        clockPageBinding.textBattery.text = if (isCharging) {
+        binding.iconBattery.setColorFilter(if (isCharging) accentColor else secondaryColor)
+        binding.textBattery.text = if (isCharging) {
             getString(R.string.clock_battery_charging, pct)
         } else {
             getString(R.string.clock_battery_pct, pct)
@@ -639,41 +743,94 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateAmbientStatusDisplay() {
-        val enabled = PlinthPrefs.isAmbientEnabled(this)
-        val mutedColor = ContextCompat.getColor(this, R.color.plinth_text_muted)
+    private fun updateTodayEventDisplay() {
+        val nowMs = System.currentTimeMillis()
+        val use24h = PlinthPrefs.use24Hour(this)
         val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
-        val secondaryColor = ContextCompat.getColor(this, R.color.plinth_text_secondary)
+        val mutedColor = ContextCompat.getColor(this, R.color.plinth_text_muted)
 
-        if (!enabled) {
-            clockPageBinding.iconAmbientStatus.setColorFilter(mutedColor)
-            clockPageBinding.textAmbientStatus.setTextColor(mutedColor)
-            clockPageBinding.textAmbientStatus.text = getString(R.string.clock_ambient_off)
+        val summary = CalendarDateHelper.summarizeTodayUpcoming(lastCalendarSnapshot.items, nowMs)
+        val upcoming = summary.upcomingItems
+
+        if (upcoming.isEmpty()) {
+            clockPageBinding.iconTodayEvents.setColorFilter(mutedColor)
+            clockPageBinding.textTodayHeader.setTextColor(mutedColor)
+            clockPageBinding.todayEventPrimary.visibility = View.GONE
+            clockPageBinding.textTodayEventSecondary.visibility = View.GONE
+            clockPageBinding.textTodayEventsEmpty.visibility = View.VISIBLE
+            clockPageBinding.textTodayEventsEmpty.setText(
+                if (summary.totalTodayCount > 0) {
+                    R.string.clock_today_no_more_events
+                } else {
+                    R.string.clock_today_no_events
+                }
+            )
             return
         }
 
-        val use24h = PlinthPrefs.use24Hour(this)
-        val start = AmbientScheduleEvaluator.formatMinuteOfDay(PlinthPrefs.getAmbientStartMinutes(this), use24h)
-        val end = AmbientScheduleEvaluator.formatMinuteOfDay(PlinthPrefs.getAmbientEndMinutes(this), use24h)
-        val base = getString(R.string.clock_ambient_armed, start, end)
-        clockPageBinding.iconAmbientStatus.setColorFilter(accentColor)
-        clockPageBinding.textAmbientStatus.setTextColor(secondaryColor)
-        clockPageBinding.textAmbientStatus.text = if (PlinthPrefs.isRootBacklightEnabled(this)) {
-            "$base · Root"
+        val first = upcoming[0]
+        clockPageBinding.iconTodayEvents.setColorFilter(accentColor)
+        clockPageBinding.textTodayHeader.setTextColor(accentColor)
+        clockPageBinding.textTodayEventsEmpty.visibility = View.GONE
+        clockPageBinding.todayEventPrimary.visibility = View.VISIBLE
+
+        clockPageBinding.viewTodayEventBar.setBackgroundColor(parseEventColorSafe(first.colorHex, accentColor))
+        clockPageBinding.textTodayEventTime.text = formatEventTimeLabel(first, use24h, includeEnd = true)
+        clockPageBinding.textTodayEventTitle.text = first.title
+
+        if (upcoming.size >= 2) {
+            val second = upcoming[1]
+            val secondPrefix = formatEventTimeLabel(second, use24h, includeEnd = false)
+            val secondSummary = "$secondPrefix · ${second.title}"
+            clockPageBinding.textTodayEventSecondary.text = if (upcoming.size == 2) {
+                getString(R.string.clock_today_next_single, secondSummary)
+            } else {
+                getString(R.string.clock_today_next_more, upcoming.size - 1, secondSummary)
+            }
+            clockPageBinding.textTodayEventSecondary.visibility = View.VISIBLE
         } else {
-            base
+            clockPageBinding.textTodayEventSecondary.visibility = View.GONE
+        }
+    }
+
+    private fun formatEventTimeLabel(
+        item: CalendarAgendaItem,
+        use24h: Boolean,
+        includeEnd: Boolean
+    ): String = when {
+        item.type == CalendarAgendaItemType.BIRTHDAY -> getString(R.string.calendar_badge_birthday)
+        item.type == CalendarAgendaItemType.TASK -> getString(R.string.calendar_badge_task)
+        item.allDay -> getString(R.string.calendar_badge_all_day)
+        else -> {
+            val fmt = SimpleDateFormat(if (use24h) "HH:mm" else "h:mm a", Locale.getDefault())
+            val startStr = fmt.format(Date(item.startMillis))
+            if (includeEnd && item.endMillis > item.startMillis) {
+                "$startStr – ${fmt.format(Date(item.endMillis))}"
+            } else {
+                startStr
+            }
+        }
+    }
+
+    private fun parseEventColorSafe(hex: String, fallback: Int): Int {
+        if (hex.isBlank()) return fallback
+        return try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            fallback
         }
     }
 
     private fun scheduleNextTick() {
         mainHandler.removeCallbacks(tickRunnable)
+        if (!isActivityResumed) return
         val nowMs = System.currentTimeMillis()
         val delayMs = if (PlinthPrefs.showSeconds(this) && displayState != DisplayState.AMBIENT_BLACKOUT) {
-            1000L - (nowMs % 1000L)
+            (1000L - (nowMs % 1000L) + 20L).coerceIn(50L, 1020L)
         } else {
             val msIntoMinute = nowMs % 60_000L
-            val toNextMinute = 60_000L - msIntoMinute
-            minOf(toNextMinute, 15_000L).coerceAtLeast(500L)
+            val toNextMinute = (60_000L - msIntoMinute) + 25L
+            minOf(toNextMinute, 15_000L).coerceAtLeast(100L)
         }
         mainHandler.postDelayed(tickRunnable, delayMs)
     }
@@ -728,6 +885,7 @@ class ClockActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val STATE_CURRENT_PAGE = "state_current_page"
         private const val CONTROLS_AUTO_HIDE_MS = 4000L
         private const val BLACKOUT_HINT_DURATION_MS = 1800L
         private const val BURN_IN_INTERVAL_MS = 60_000L
