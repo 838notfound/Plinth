@@ -1,0 +1,457 @@
+package com.plinth.clock.server
+
+import android.content.Context
+import com.plinth.clock.alarm.AlarmItem
+import com.plinth.clock.alarm.StorageAudioHelper
+import com.plinth.clock.ambient.BacklightController
+import com.plinth.clock.prefs.PlinthPrefs
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+
+data class PlinthSettingsSnapshot(
+    val use24Hour: Boolean,
+    val showSeconds: Boolean,
+    val accentColor: String,
+    val burnInShift: Boolean,
+    val deskBrightness: Int,
+    val lookahead: String,
+    val syncBirthdays: Boolean,
+    val syncTasks: Boolean,
+    val includeUndatedTasks: Boolean,
+    val weekStartMonday: Boolean,
+    val syncIntervalMinutes: Int,
+    val hiddenCalendarIds: List<String>,
+    val ambientEnabled: Boolean,
+    val ambientStartMinutes: Int,
+    val ambientEndMinutes: Int,
+    val ambientDaysMask: Int,
+    val ambientWakeSeconds: Int,
+    val ambientWakeBrightness: Int,
+    val nonRootBehavior: String,
+    val rootEnabled: Boolean,
+    val rootSysfsPathOverride: String,
+    val detectedSysfsPath: String?,
+    val maxBrightness: Int,
+    val defaultSnoozeMinutes: Int,
+    val defaultVolumeRamp: Boolean,
+    val webServerEnabled: Boolean,
+    val preferredWebPort: Int,
+    val activeWebPort: Int,
+    val webPinSet: Boolean,
+    val allFilesGranted: Boolean,
+    val soundsFolder: String
+)
+
+data class SettingsPatchResult(
+    val updated: PlinthSettingsSnapshot,
+    val newWebPin: String?, // non-null only when JSON explicitly provided "pin"
+    val rootEnablingRequested: Boolean,
+    val calendarConfigChanged: Boolean,
+    val webServerConfigChanged: Boolean,
+    val alarmScheduleConfigChanged: Boolean
+)
+
+object SettingsApiCodec {
+
+    const val ACTION_SETTINGS_CHANGED = "com.plinth.clock.action.SETTINGS_CHANGED"
+
+    private val VALID_ACCENTS = setOf("teal", "amber", "blue_grey", "red")
+    private val VALID_LOOKAHEADS = setOf("7", "14", "30", "60", "month_end")
+    private val VALID_SYNC_INTERVALS = setOf(0, 30, 60, 180)
+    private val VALID_SNOOZE_MINUTES = setOf(5, 9, 10, 15, 20, 30)
+    private val VALID_NON_ROOT = setOf(
+        PlinthPrefs.NON_ROOT_BLACK_SCREEN,
+        PlinthPrefs.NON_ROOT_DISPLAY_SLEEP
+    )
+
+    fun snapshotToJson(s: PlinthSettingsSnapshot): JSONObject {
+        return JSONObject().apply {
+            put(
+                "clock",
+                JSONObject().apply {
+                    put("use24Hour", s.use24Hour)
+                    put("showSeconds", s.showSeconds)
+                    put("accentColor", s.accentColor)
+                    put("burnInShift", s.burnInShift)
+                    put("deskBrightness", s.deskBrightness)
+                }
+            )
+            put(
+                "calendar",
+                JSONObject().apply {
+                    put("lookahead", s.lookahead)
+                    put("syncBirthdays", s.syncBirthdays)
+                    put("syncTasks", s.syncTasks)
+                    put("includeUndatedTasks", s.includeUndatedTasks)
+                    put("weekStartMonday", s.weekStartMonday)
+                    put("syncIntervalMinutes", s.syncIntervalMinutes)
+                    put("hiddenCalendarIds", JSONArray(s.hiddenCalendarIds))
+                }
+            )
+            put(
+                "ambient",
+                JSONObject().apply {
+                    put("enabled", s.ambientEnabled)
+                    put("startMinutes", s.ambientStartMinutes)
+                    put("endMinutes", s.ambientEndMinutes)
+                    put("startTime", formatHhMm(s.ambientStartMinutes))
+                    put("endTime", formatHhMm(s.ambientEndMinutes))
+                    put("daysMask", s.ambientDaysMask)
+                    put("days", AlarmApiCodec.daysMaskToArray(s.ambientDaysMask))
+                    put("wakeSeconds", s.ambientWakeSeconds)
+                    put("wakeBrightness", s.ambientWakeBrightness)
+                    put("nonRootBehavior", s.nonRootBehavior)
+                }
+            )
+            put(
+                "root",
+                JSONObject().apply {
+                    put("enabled", s.rootEnabled)
+                    put("sysfsPathOverride", s.rootSysfsPathOverride)
+                    put("detectedSysfsPath", s.detectedSysfsPath ?: JSONObject.NULL)
+                    put("maxBrightness", s.maxBrightness)
+                }
+            )
+            put(
+                "alarms",
+                JSONObject().apply {
+                    put("defaultSnoozeMinutes", s.defaultSnoozeMinutes)
+                    put("defaultVolumeRamp", s.defaultVolumeRamp)
+                }
+            )
+            put(
+                "webServer",
+                JSONObject().apply {
+                    put("enabled", s.webServerEnabled)
+                    put("preferredPort", s.preferredWebPort)
+                    put("activePort", s.activeWebPort)
+                    put("pinSet", s.webPinSet)
+                }
+            )
+            put(
+                "storage",
+                JSONObject().apply {
+                    put("allFilesGranted", s.allFilesGranted)
+                    put("soundsFolder", s.soundsFolder)
+                }
+            )
+        }
+    }
+
+    fun parseSettingsPatch(rawBody: String, current: PlinthSettingsSnapshot): Result<SettingsPatchResult> {
+        val rootObj = try {
+            JSONObject(rawBody)
+        } catch (_: Exception) {
+            return Result.failure(IllegalArgumentException("Invalid JSON body"))
+        }
+
+        val clockObj = rootObj.optJSONObject("clock")
+        val calObj = rootObj.optJSONObject("calendar")
+        val ambientObj = rootObj.optJSONObject("ambient")
+        val rootHwObj = rootObj.optJSONObject("root")
+        val alarmsObj = rootObj.optJSONObject("alarms")
+        val webObj = rootObj.optJSONObject("webServer")
+
+        // Clock settings
+        val use24Hour = clockObj?.optBooleanOrNull("use24Hour") ?: current.use24Hour
+        val showSeconds = clockObj?.optBooleanOrNull("showSeconds") ?: current.showSeconds
+        val accentColor = if (clockObj != null && clockObj.has("accentColor")) {
+            val raw = clockObj.optString("accentColor", "").trim().lowercase(Locale.US)
+            if (raw !in VALID_ACCENTS) {
+                return Result.failure(IllegalArgumentException("'clock.accentColor' must be teal, amber, blue_grey, or red"))
+            }
+            raw
+        } else {
+            current.accentColor
+        }
+        val burnInShift = clockObj?.optBooleanOrNull("burnInShift") ?: current.burnInShift
+        val deskBrightness = if (clockObj != null && clockObj.has("deskBrightness")) {
+            val v = clockObj.optInt("deskBrightness", -1)
+            if (v !in 1..100) return Result.failure(IllegalArgumentException("'clock.deskBrightness' must be 1..100"))
+            v
+        } else {
+            current.deskBrightness
+        }
+
+        // Calendar settings
+        val lookahead = if (calObj != null && calObj.has("lookahead")) {
+            val v = calObj.optString("lookahead", "").trim()
+            if (v !in VALID_LOOKAHEADS) {
+                return Result.failure(IllegalArgumentException("'calendar.lookahead' must be 7, 14, 30, 60, or month_end"))
+            }
+            v
+        } else {
+            current.lookahead
+        }
+        val syncBirthdays = calObj?.optBooleanOrNull("syncBirthdays") ?: current.syncBirthdays
+        val syncTasks = calObj?.optBooleanOrNull("syncTasks") ?: current.syncTasks
+        val includeUndatedTasks = calObj?.optBooleanOrNull("includeUndatedTasks") ?: current.includeUndatedTasks
+        val weekStartMonday = calObj?.optBooleanOrNull("weekStartMonday") ?: current.weekStartMonday
+        val syncIntervalMinutes = if (calObj != null && calObj.has("syncIntervalMinutes")) {
+            val v = calObj.optInt("syncIntervalMinutes", -1)
+            if (v !in VALID_SYNC_INTERVALS) {
+                return Result.failure(IllegalArgumentException("'calendar.syncIntervalMinutes' must be 0, 30, 60, or 180"))
+            }
+            v
+        } else {
+            current.syncIntervalMinutes
+        }
+        val hiddenCalendarIds = if (calObj != null && calObj.has("hiddenCalendarIds")) {
+            val arr = calObj.optJSONArray("hiddenCalendarIds")
+                ?: return Result.failure(IllegalArgumentException("'calendar.hiddenCalendarIds' must be an array"))
+            val ids = ArrayList<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val id = arr.optString(i, "").trim()
+                if (id.isNotEmpty()) ids.add(id)
+            }
+            ids.distinct()
+        } else {
+            current.hiddenCalendarIds
+        }
+
+        // Ambient & proximity wake
+        val ambientEnabled = ambientObj?.optBooleanOrNull("enabled") ?: current.ambientEnabled
+        val ambientStartMinutes = parseMinuteField(ambientObj, "startMinutes", "startTime", current.ambientStartMinutes)
+            .getOrElse { return Result.failure(it) }
+        val ambientEndMinutes = parseMinuteField(ambientObj, "endMinutes", "endTime", current.ambientEndMinutes)
+            .getOrElse { return Result.failure(it) }
+        val ambientDaysMask = if (ambientObj != null && ambientObj.has("days") && !ambientObj.isNull("days")) {
+            val arr = ambientObj.optJSONArray("days")
+                ?: return Result.failure(IllegalArgumentException("'ambient.days' must be a JSON array"))
+            AlarmApiCodec.parseDaysArray(arr).getOrElse { return Result.failure(it) }
+        } else if (ambientObj != null && ambientObj.has("daysMask")) {
+            val m = ambientObj.optInt("daysMask", -1)
+            if (m !in 0..AlarmItem.ALL_DAYS) {
+                return Result.failure(IllegalArgumentException("'ambient.daysMask' must be 0..127"))
+            }
+            m
+        } else {
+            current.ambientDaysMask
+        }
+        val ambientWakeSeconds = if (ambientObj != null && ambientObj.has("wakeSeconds")) {
+            val v = ambientObj.optInt("wakeSeconds", -1)
+            if (v !in 3..30) return Result.failure(IllegalArgumentException("'ambient.wakeSeconds' must be 3..30"))
+            v
+        } else {
+            current.ambientWakeSeconds
+        }
+        val ambientWakeBrightness = if (ambientObj != null && ambientObj.has("wakeBrightness")) {
+            val v = ambientObj.optInt("wakeBrightness", -1)
+            if (v !in 1..50) return Result.failure(IllegalArgumentException("'ambient.wakeBrightness' must be 1..50"))
+            v
+        } else {
+            current.ambientWakeBrightness
+        }
+        val nonRootBehavior = if (ambientObj != null && ambientObj.has("nonRootBehavior")) {
+            val v = ambientObj.optString("nonRootBehavior", "").trim()
+            if (v !in VALID_NON_ROOT) {
+                return Result.failure(IllegalArgumentException("'ambient.nonRootBehavior' must be black_screen or display_sleep"))
+            }
+            v
+        } else {
+            current.nonRootBehavior
+        }
+
+        // Root hardware control
+        val rootEnabled = rootHwObj?.optBooleanOrNull("enabled") ?: current.rootEnabled
+        val rootSysfsPathOverride = if (rootHwObj != null && rootHwObj.has("sysfsPathOverride")) {
+            rootHwObj.optString("sysfsPathOverride", "").trim().take(256)
+        } else {
+            current.rootSysfsPathOverride
+        }
+
+        // Alarms defaults
+        val defaultSnoozeMinutes = if (alarmsObj != null && alarmsObj.has("defaultSnoozeMinutes")) {
+            val v = alarmsObj.optInt("defaultSnoozeMinutes", -1)
+            if (v !in VALID_SNOOZE_MINUTES) {
+                return Result.failure(IllegalArgumentException("'alarms.defaultSnoozeMinutes' must be 5, 9, 10, 15, 20, or 30"))
+            }
+            v
+        } else {
+            current.defaultSnoozeMinutes
+        }
+        val defaultVolumeRamp = alarmsObj?.optBooleanOrNull("defaultVolumeRamp") ?: current.defaultVolumeRamp
+
+        // Web server config
+        val webServerEnabled = webObj?.optBooleanOrNull("enabled") ?: current.webServerEnabled
+        val preferredWebPort = if (webObj != null && webObj.has("preferredPort")) {
+            val p = webObj.optInt("preferredPort", -1)
+            if (p != 0 && p !in 1024..65535) {
+                return Result.failure(IllegalArgumentException("'webServer.preferredPort' must be 0 or 1024..65535"))
+            }
+            p
+        } else {
+            current.preferredWebPort
+        }
+        val newWebPin: String? = if (webObj != null && webObj.has("pin")) {
+            if (webObj.isNull("pin")) "" else webObj.optString("pin", "").trim().take(32)
+        } else {
+            null
+        }
+
+        val updated = current.copy(
+            use24Hour = use24Hour,
+            showSeconds = showSeconds,
+            accentColor = accentColor,
+            burnInShift = burnInShift,
+            deskBrightness = deskBrightness,
+            lookahead = lookahead,
+            syncBirthdays = syncBirthdays,
+            syncTasks = syncTasks,
+            includeUndatedTasks = includeUndatedTasks,
+            weekStartMonday = weekStartMonday,
+            syncIntervalMinutes = syncIntervalMinutes,
+            hiddenCalendarIds = hiddenCalendarIds,
+            ambientEnabled = ambientEnabled,
+            ambientStartMinutes = ambientStartMinutes,
+            ambientEndMinutes = ambientEndMinutes,
+            ambientDaysMask = ambientDaysMask,
+            ambientWakeSeconds = ambientWakeSeconds,
+            ambientWakeBrightness = ambientWakeBrightness,
+            nonRootBehavior = nonRootBehavior,
+            rootEnabled = rootEnabled,
+            rootSysfsPathOverride = rootSysfsPathOverride,
+            defaultSnoozeMinutes = defaultSnoozeMinutes,
+            defaultVolumeRamp = defaultVolumeRamp,
+            webServerEnabled = webServerEnabled,
+            preferredWebPort = preferredWebPort,
+            webPinSet = newWebPin?.isNotEmpty() ?: current.webPinSet
+        )
+
+        val calChanged = syncIntervalMinutes != current.syncIntervalMinutes ||
+            hiddenCalendarIds != current.hiddenCalendarIds
+        val webChanged = webServerEnabled != current.webServerEnabled ||
+            preferredWebPort != current.preferredWebPort
+        val alarmChanged = use24Hour != current.use24Hour
+
+        return Result.success(
+            SettingsPatchResult(
+                updated = updated,
+                newWebPin = newWebPin,
+                rootEnablingRequested = !current.rootEnabled && rootEnabled,
+                calendarConfigChanged = calChanged,
+                webServerConfigChanged = webChanged,
+                alarmScheduleConfigChanged = alarmChanged
+            )
+        )
+    }
+
+    fun readSnapshotFromDevice(
+        context: Context,
+        detectedSysfsPath: String? = null,
+        maxBrightness: Int = 255
+    ): PlinthSettingsSnapshot {
+        val soundsDir = StorageAudioHelper.getAlarmSoundsDirectory(context).absolutePath
+        return PlinthSettingsSnapshot(
+            use24Hour = PlinthPrefs.use24Hour(context),
+            showSeconds = PlinthPrefs.showSeconds(context),
+            accentColor = PlinthPrefs.getAccentOption(context).key,
+            burnInShift = PlinthPrefs.isBurnInShiftEnabled(context),
+            deskBrightness = PlinthPrefs.getDeskBrightness(context),
+            lookahead = PlinthPrefs.getCalendarLookaheadOption(context),
+            syncBirthdays = PlinthPrefs.isSyncBirthdaysEnabled(context),
+            syncTasks = PlinthPrefs.isSyncTasksEnabled(context),
+            includeUndatedTasks = PlinthPrefs.includeUndatedTasks(context),
+            weekStartMonday = PlinthPrefs.isCalendarWeekStartMonday(context),
+            syncIntervalMinutes = PlinthPrefs.getCalendarSyncIntervalMinutes(context),
+            hiddenCalendarIds = PlinthPrefs.getHiddenCalendarIds(context).sorted(),
+            ambientEnabled = PlinthPrefs.isAmbientEnabled(context),
+            ambientStartMinutes = PlinthPrefs.getAmbientStartMinutes(context),
+            ambientEndMinutes = PlinthPrefs.getAmbientEndMinutes(context),
+            ambientDaysMask = PlinthPrefs.getAmbientDaysMask(context),
+            ambientWakeSeconds = PlinthPrefs.getAmbientWakeSeconds(context),
+            ambientWakeBrightness = PlinthPrefs.getAmbientWakeBrightness(context),
+            nonRootBehavior = PlinthPrefs.getNonRootBehavior(context),
+            rootEnabled = PlinthPrefs.isRootBacklightEnabled(context),
+            rootSysfsPathOverride = PlinthPrefs.getRootSysfsPath(context),
+            detectedSysfsPath = detectedSysfsPath,
+            maxBrightness = maxBrightness,
+            defaultSnoozeMinutes = PlinthPrefs.getDefaultSnoozeMinutes(context),
+            defaultVolumeRamp = PlinthPrefs.isDefaultVolumeRamp(context),
+            webServerEnabled = PlinthPrefs.isWebServerEnabled(context),
+            preferredWebPort = PlinthPrefs.getPreferredWebServerPort(context),
+            activeWebPort = AlarmWebServerState.activePort,
+            webPinSet = PlinthPrefs.getWebServerPin(context).isNotEmpty(),
+            allFilesGranted = StorageAudioHelper.hasStoragePermission(context),
+            soundsFolder = soundsDir
+        )
+    }
+
+    fun writeSnapshotToDevice(context: Context, s: PlinthSettingsSnapshot, newWebPin: String?) {
+        PlinthPrefs.setUse24Hour(context, s.use24Hour)
+        PlinthPrefs.setShowSeconds(context, s.showSeconds)
+        PlinthPrefs.setAccentOption(context, s.accentColor)
+        PlinthPrefs.setBurnInShiftEnabled(context, s.burnInShift)
+        PlinthPrefs.setDeskBrightness(context, s.deskBrightness)
+
+        PlinthPrefs.setCalendarLookaheadOption(context, s.lookahead)
+        PlinthPrefs.setSyncBirthdaysEnabled(context, s.syncBirthdays)
+        PlinthPrefs.setSyncTasksEnabled(context, s.syncTasks)
+        PlinthPrefs.setIncludeUndatedTasks(context, s.includeUndatedTasks)
+        PlinthPrefs.setCalendarWeekStartMonday(context, s.weekStartMonday)
+        PlinthPrefs.setCalendarSyncIntervalMinutes(context, s.syncIntervalMinutes)
+        PlinthPrefs.setHiddenCalendarIds(context, s.hiddenCalendarIds.toSet())
+
+        PlinthPrefs.setAmbientEnabled(context, s.ambientEnabled)
+        PlinthPrefs.setAmbientStartMinutes(context, s.ambientStartMinutes)
+        PlinthPrefs.setAmbientEndMinutes(context, s.ambientEndMinutes)
+        PlinthPrefs.setAmbientDaysMask(context, s.ambientDaysMask)
+        PlinthPrefs.setAmbientWakeSeconds(context, s.ambientWakeSeconds)
+        PlinthPrefs.setAmbientWakeBrightness(context, s.ambientWakeBrightness)
+        PlinthPrefs.setNonRootBehavior(context, s.nonRootBehavior)
+
+        PlinthPrefs.setRootBacklightEnabled(context, s.rootEnabled)
+        PlinthPrefs.setRootSysfsPath(context, s.rootSysfsPathOverride)
+        if (!s.rootEnabled) {
+            BacklightController.closePersistentShellAsync()
+        }
+
+        PlinthPrefs.setDefaultSnoozeMinutes(context, s.defaultSnoozeMinutes)
+        PlinthPrefs.setDefaultVolumeRamp(context, s.defaultVolumeRamp)
+
+        PlinthPrefs.setWebServerEnabled(context, s.webServerEnabled)
+        PlinthPrefs.setPreferredWebServerPort(context, s.preferredWebPort)
+        if (newWebPin != null) {
+            PlinthPrefs.setWebServerPin(context, newWebPin)
+        }
+    }
+
+    private fun parseMinuteField(
+        obj: JSONObject?,
+        intKey: String,
+        timeKey: String,
+        fallback: Int
+    ): Result<Int> {
+        if (obj == null) return Result.success(fallback)
+        if (obj.has(intKey) && !obj.isNull(intKey)) {
+            val mins = obj.optInt(intKey, -1)
+            if (mins !in 0..1439) {
+                return Result.failure(IllegalArgumentException("'ambient.$intKey' must be 0..1439"))
+            }
+            return Result.success(mins)
+        }
+        if (obj.has(timeKey) && !obj.isNull(timeKey)) {
+            val raw = obj.optString(timeKey, "").trim()
+            val parts = raw.split(':')
+            if (parts.size != 2) {
+                return Result.failure(IllegalArgumentException("'ambient.$timeKey' must be HH:MM"))
+            }
+            val h = parts[0].toIntOrNull()
+            val m = parts[1].toIntOrNull()
+            if (h == null || m == null || h !in 0..23 || m !in 0..59) {
+                return Result.failure(IllegalArgumentException("'ambient.$timeKey' must be valid 24h HH:MM"))
+            }
+            return Result.success(h * 60 + m)
+        }
+        return Result.success(fallback)
+    }
+
+    private fun JSONObject.optBooleanOrNull(key: String): Boolean? =
+        if (has(key) && !isNull(key)) optBoolean(key) else null
+
+    private fun formatHhMm(minutes: Int): String {
+        val m = minutes.coerceIn(0, 1439)
+        return String.format(Locale.US, "%02d:%02d", m / 60, m % 60)
+    }
+}

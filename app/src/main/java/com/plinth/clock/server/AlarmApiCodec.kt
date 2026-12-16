@@ -42,7 +42,11 @@ object AlarmApiCodec {
         return Result.success(mask)
     }
 
-    fun alarmToJson(alarm: AlarmItem, nowMillis: Long = System.currentTimeMillis()): JSONObject {
+    fun alarmToJson(
+        alarm: AlarmItem,
+        nowMillis: Long = System.currentTimeMillis(),
+        ringtoneTitle: String? = null
+    ): JSONObject {
         val nextTrigger = if (alarm.enabled) {
             AlarmTimeCalculator.nextTriggerTimeMillis(alarm, nowMillis)
         } else {
@@ -58,6 +62,9 @@ object AlarmApiCodec {
             put("daysSummary", AlarmTimeCalculator.formatDaysSummary(alarm.daysMask))
             put("label", alarm.label)
             put("ringtoneUri", alarm.ringtoneUri ?: JSONObject.NULL)
+            if (ringtoneTitle != null) {
+                put("ringtoneTitle", ringtoneTitle)
+            }
             put("vibrate", alarm.vibrate)
             put("snoozeMinutes", alarm.snoozeMinutes)
             put("volumeRamp", alarm.volumeRamp)
@@ -92,6 +99,7 @@ object AlarmApiCodec {
         val snooze = obj.optInt("snoozeMinutes", defaultSnoozeMinutes)
         if (snooze !in 1..60) return Result.failure(IllegalArgumentException("'snoozeMinutes' must be 1..60"))
         val volumeRamp = obj.optBoolean("volumeRamp", defaultVolumeRamp)
+        val ringtoneUri = parseRingtoneUriField(obj, fallback = null).getOrElse { return Result.failure(it) }
 
         return Result.success(
             AlarmItem(
@@ -101,7 +109,7 @@ object AlarmApiCodec {
                 enabled = enabled,
                 daysMask = daysMask,
                 label = label,
-                ringtoneUri = null,
+                ringtoneUri = ringtoneUri,
                 vibrate = vibrate,
                 snoozeMinutes = snooze,
                 volumeRamp = volumeRamp
@@ -136,6 +144,8 @@ object AlarmApiCodec {
             .getOrElse { return Result.failure(it) }
         val enabled = if (obj.has("enabled")) obj.optBoolean("enabled", existing.enabled) else existing.enabled
         val label = if (obj.has("label")) obj.optString("label", "").trim().take(80) else existing.label
+        val ringtoneUri = parseRingtoneUriField(obj, fallback = existing.ringtoneUri)
+            .getOrElse { return Result.failure(it) }
         val vibrate = if (obj.has("vibrate")) obj.optBoolean("vibrate", existing.vibrate) else existing.vibrate
         val snooze = if (obj.has("snoozeMinutes")) {
             val v = obj.optInt("snoozeMinutes", existing.snoozeMinutes)
@@ -157,11 +167,28 @@ object AlarmApiCodec {
                 enabled = enabled,
                 daysMask = daysMask,
                 label = label,
+                ringtoneUri = ringtoneUri,
                 vibrate = vibrate,
                 snoozeMinutes = snooze,
                 volumeRamp = volumeRamp
             )
         )
+    }
+
+    private fun parseRingtoneUriField(obj: JSONObject, fallback: String?): Result<String?> {
+        if (!obj.has("ringtoneUri")) return Result.success(fallback)
+        if (obj.isNull("ringtoneUri")) return Result.success(null)
+        val raw = obj.optString("ringtoneUri", "").trim()
+        if (raw.isEmpty()) return Result.success("")
+        val allowed = raw.startsWith("content://") ||
+            raw.startsWith("file://") ||
+            raw.startsWith("/")
+        if (!allowed) {
+            return Result.failure(
+                IllegalArgumentException("'ringtoneUri' must be null, empty (silent), content://, file://, or file path")
+            )
+        }
+        return Result.success(raw.take(1024))
     }
 
     private fun extractDaysMask(obj: JSONObject, fallback: Int): Result<Int> {

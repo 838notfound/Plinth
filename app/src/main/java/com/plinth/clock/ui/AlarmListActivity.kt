@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -24,27 +25,77 @@ import com.plinth.clock.alarm.AlarmItem
 import com.plinth.clock.alarm.AlarmRepository
 import com.plinth.clock.alarm.AlarmScheduler
 import com.plinth.clock.alarm.AlarmTimeCalculator
+import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.databinding.ActivityAlarmListBinding
 import com.plinth.clock.databinding.DialogAlarmEditBinding
 import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
 import com.plinth.clock.server.AlarmWebServerState
+import com.plinth.clock.server.SettingsApiCodec
+import java.util.concurrent.Executors
 
 class AlarmListActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAlarmListBinding
     private lateinit var repository: AlarmRepository
     private lateinit var adapter: AlarmAdapter
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private var currentAccent: AccentOption = AccentOption.TEAL
 
     private var pendingRingtoneCallback: ((String?) -> Unit)? = null
+    private var pendingBrowseCallback: ((String?) -> Unit)? = null
 
     private val alarmsChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshList()
         }
     }
+
+    private val settingsChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (PlinthPrefs.getAccentOption(this@AlarmListActivity) != currentAccent) {
+                recreate()
+            } else {
+                refreshList()
+            }
+        }
+    }
+
+    private val storagePermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val cb = pendingBrowseCallback
+            pendingBrowseCallback = null
+            if (cb != null && StorageAudioHelper.hasStoragePermission(this)) {
+                openInternalAudioPicker(cb)
+            }
+        }
+
+    private val importAudioLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val cb = pendingRingtoneCallback
+            pendingRingtoneCallback = null
+            if (uri == null || cb == null) return@registerForActivityResult
+            ioExecutor.execute {
+                val res = StorageAudioHelper.saveUploadedFromUri(this, uri)
+                runOnUiThread {
+                    res.onSuccess { saved ->
+                        Toast.makeText(
+                            this,
+                            getString(R.string.alarm_sound_saved, saved.title),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        cb(saved.uri)
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            this,
+                            getString(R.string.alarm_sound_save_failed, err.message ?: "Error"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
 
     private val ringtoneLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -111,12 +162,16 @@ class AlarmListActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val filter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
+        val alarmsFilter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
+        val settingsFilter = IntentFilter(SettingsApiCodec.ACTION_SETTINGS_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(alarmsChangedReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(alarmsChangedReceiver, alarmsFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(settingsChangedReceiver, settingsFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(alarmsChangedReceiver, filter)
+            registerReceiver(alarmsChangedReceiver, alarmsFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(settingsChangedReceiver, settingsFilter)
         }
     }
 
@@ -125,12 +180,21 @@ class AlarmListActivity : AppCompatActivity() {
         val url = AlarmWebServerState.getPrimaryUrl()
         binding.toolbar.subtitle = if (url != null) getString(R.string.alarms_web_subtitle, url) else null
         refreshList()
+        val pending = pendingBrowseCallback
+        if (pending != null && StorageAudioHelper.hasStoragePermission(this)) {
+            pendingBrowseCallback = null
+            openInternalAudioPicker(pending)
+        }
     }
 
     override fun onStop() {
         super.onStop()
         try {
             unregisterReceiver(alarmsChangedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+        try {
+            unregisterReceiver(settingsChangedReceiver)
         } catch (_: IllegalArgumentException) {
         }
     }
@@ -246,23 +310,10 @@ class AlarmListActivity : AppCompatActivity() {
         }
 
         dialogBinding.rowEditRingtone.setOnClickListener {
-            pendingRingtoneCallback = { newUri ->
+            showAlarmSoundSourceChooser(editRingtoneUri) { newUri ->
                 editRingtoneUri = newUri
                 updateRingtoneLabel()
             }
-            val existingUri = when {
-                editRingtoneUri == null -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                editRingtoneUri!!.isEmpty() -> null
-                else -> Uri.parse(editRingtoneUri)
-            }
-            val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, getString(R.string.alarm_field_sound))
-                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
-            }
-            ringtoneLauncher.launch(pickerIntent)
         }
 
         dialogBinding.rowEditSnooze.setOnClickListener {
@@ -306,6 +357,100 @@ class AlarmListActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showAlarmSoundSourceChooser(
+        currentUri: String?,
+        onPicked: (String?) -> Unit
+    ) {
+        val options = arrayOf(
+            getString(R.string.alarm_sound_default),
+            getString(R.string.alarm_sound_silent),
+            getString(R.string.alarm_sound_pick_system),
+            getString(R.string.alarm_sound_pick_storage),
+            getString(R.string.alarm_sound_upload_file)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.alarm_sound_source_title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> onPicked(null)
+                    1 -> onPicked("")
+                    2 -> launchSystemRingtonePicker(currentUri, onPicked)
+                    3 -> {
+                        if (!StorageAudioHelper.hasStoragePermission(this)) {
+                            pendingBrowseCallback = onPicked
+                            StoragePermissionPrompt.showDialog(
+                                context = this,
+                                onRequestLegacyRuntime = {
+                                    storagePermLauncher.launch(StoragePermissionPrompt.LEGACY_PERMISSIONS)
+                                },
+                                onLater = {
+                                    pendingBrowseCallback = null
+                                    openInternalAudioPicker(onPicked)
+                                }
+                            )
+                        } else {
+                            openInternalAudioPicker(onPicked)
+                        }
+                    }
+                    4 -> {
+                        pendingRingtoneCallback = onPicked
+                        importAudioLauncher.launch(arrayOf("audio/*", "*/*"))
+                    }
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun launchSystemRingtonePicker(
+        currentUri: String?,
+        onPicked: (String?) -> Unit
+    ) {
+        pendingRingtoneCallback = onPicked
+        val existingUri = when {
+            currentUri == null -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            currentUri.isEmpty() -> null
+            else -> Uri.parse(currentUri)
+        }
+        val pickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, getString(R.string.alarm_field_sound))
+            putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existingUri)
+        }
+        ringtoneLauncher.launch(pickerIntent)
+    }
+
+    private fun openInternalAudioPicker(onPicked: (String?) -> Unit) {
+        Toast.makeText(this, R.string.alarm_sound_scanning, Toast.LENGTH_SHORT).show()
+        ioExecutor.execute {
+            val res = StorageAudioHelper.listAvailableSounds(this)
+            val combined = res.uploadedFiles + res.storageFiles
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (combined.isEmpty()) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.alarm_sound_storage_empty, res.soundsFolder),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                val labels = combined.map { opt ->
+                    if (opt.relativePath.isNotBlank()) opt.relativePath else opt.title
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.alarm_sound_pick_storage)
+                    .setItems(labels) { _, idx ->
+                        onPicked(combined[idx].uri)
+                    }
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .show()
+            }
+        }
+    }
+
     private fun confirmDeleteAlarm(alarm: AlarmItem) {
         val timeText = AlarmTimeCalculator.formatTime(alarm.hour, alarm.minute, PlinthPrefs.use24Hour(this))
         AlertDialog.Builder(this)
@@ -320,15 +465,6 @@ class AlarmListActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun resolveRingtoneTitle(uriStr: String?): String {
-        if (uriStr == null) return getString(R.string.alarm_sound_default)
-        if (uriStr.isEmpty()) return getString(R.string.alarm_sound_silent)
-        return try {
-            val ringtone = RingtoneManager.getRingtone(this, Uri.parse(uriStr))
-            ringtone?.getTitle(this)?.takeIf { it.isNotBlank() }
-                ?: getString(R.string.alarm_sound_default)
-        } catch (_: Exception) {
-            getString(R.string.alarm_sound_default)
-        }
-    }
+    private fun resolveRingtoneTitle(uriStr: String?): String =
+        StorageAudioHelper.resolveSoundTitle(this, uriStr)
 }

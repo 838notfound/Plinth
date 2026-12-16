@@ -205,6 +205,10 @@ object PlinthPrefs {
     fun isWebServerEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WEB_SERVER_ENABLED, true)
 
+    fun setWebServerEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_WEB_SERVER_ENABLED, enabled).apply()
+    }
+
     fun getPreferredWebServerPort(context: Context): Int {
         val raw = prefs(context).all[KEY_WEB_SERVER_PORT]
         val parsed = when (raw) {
@@ -225,5 +229,80 @@ object PlinthPrefs {
 
     fun setWebServerPin(context: Context, pin: String) {
         prefs(context).edit().putString(KEY_WEB_SERVER_PIN, pin.trim()).apply()
+    }
+
+    fun setUse24Hour(context: Context, use24h: Boolean) {
+        prefs(context).edit().putBoolean(KEY_USE_24H, use24h).apply()
+    }
+
+    fun setShowSeconds(context: Context, showSeconds: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SHOW_SECONDS, showSeconds).apply()
+    }
+
+    fun setAccentOption(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_ACCENT_COLOR, AccentOption.fromKey(key).key).apply()
+    }
+
+    fun setBurnInShiftEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_BURN_IN_SHIFT, enabled).apply()
+    }
+
+    fun setAmbientEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AMBIENT_ENABLED, enabled).apply()
+    }
+
+    fun setAmbientWakeSeconds(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_AMBIENT_WAKE_SECONDS, seconds.coerceIn(3, 30)).apply()
+    }
+
+    fun setAmbientWakeBrightness(context: Context, percent: Int) {
+        prefs(context).edit().putInt(KEY_AMBIENT_WAKE_BRIGHTNESS, percent.coerceIn(1, 50)).apply()
+    }
+
+    fun getNonRootBehavior(context: Context): String =
+        prefs(context).getString(KEY_NON_ROOT_BEHAVIOR, NON_ROOT_BLACK_SCREEN) ?: NON_ROOT_BLACK_SCREEN
+
+    fun setNonRootBehavior(context: Context, behavior: String) {
+        val safe = if (behavior == NON_ROOT_DISPLAY_SLEEP) NON_ROOT_DISPLAY_SLEEP else NON_ROOT_BLACK_SCREEN
+        prefs(context).edit().putString(KEY_NON_ROOT_BEHAVIOR, safe).apply()
+    }
+
+    fun setDefaultSnoozeMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putString(KEY_DEFAULT_SNOOZE_MINUTES, minutes.coerceIn(1, 60).toString()).apply()
+    }
+
+    fun setDefaultVolumeRamp(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_DEFAULT_VOLUME_RAMP, enabled).apply()
+    }
+
+    fun setCalendarLookaheadOption(context: Context, option: String) {
+        prefs(context).edit().putString(KEY_CALENDAR_LOOKAHEAD, option).apply()
+    }
+
+    fun setSyncBirthdaysEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALENDAR_SYNC_BIRTHDAYS, enabled).apply()
+    }
+
+    fun setSyncTasksEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALENDAR_SYNC_TASKS, enabled).apply()
+    }
+
+    fun setIncludeUndatedTasks(context: Context, include: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALENDAR_INCLUDE_UNDATED_TASKS, include).apply()
+    }
+
+    fun setCalendarWeekStartMonday(context: Context, startMon: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALENDAR_WEEK_START_MON, startMon).apply()
+    }
+
+    fun setCalendarSyncIntervalMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putString(KEY_CALENDAR_SYNC_INTERVAL_MIN, minutes.coerceAtLeast(0).toString()).apply()
+    }
+
+    fun wasStoragePromptShown(context: Context): Boolean =
+        prefs(context).getBoolean("pref_storage_prompt_shown", false)
+
+    fun setStoragePromptShown(context: Context, shown: Boolean) {
+        prefs(context).edit().putBoolean("pref_storage_prompt_shown", shown).apply()
     }
 }

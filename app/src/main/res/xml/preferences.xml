@@ -217,6 +217,11 @@
             android:summary="@string/pref_summary_default_ramp"
             android:title="@string/pref_title_default_ramp"
             app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_storage_all_files"
+            android:title="@string/pref_title_storage_sounds"
+            app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plinth · Remote Alarms</title>
+<title>Plinth · Control Center</title>
 <style>
   :root {
     --bg: #303030;
@@ -26,8 +26,13 @@
   }
   header {
     background: var(--toolbar);
-    padding: 14px 20px;
     box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+    position: sticky;
+    top: 0;
+    z-index: 10;
+  }
+  .header-top {
+    padding: 14px 20px 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -45,8 +50,28 @@
     color: var(--text2);
     font-variant-numeric: tabular-nums;
   }
+  .tabs {
+    display: flex;
+    border-top: 1px solid var(--divider);
+    padding: 0 12px;
+    gap: 4px;
+  }
+  .tab-btn {
+    background: transparent;
+    color: var(--text2);
+    padding: 12px 18px;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+  }
+  .tab-btn.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
   main {
-    max-width: 760px;
+    max-width: 840px;
     margin: 20px auto;
     padding: 0 16px 88px;
   }
@@ -66,6 +91,7 @@
     font-size: 13px;
     color: var(--text2);
     font-variant-numeric: tabular-nums;
+    flex: 1;
   }
   button {
     border: 0;
@@ -79,6 +105,7 @@
     background: var(--card);
     color: var(--text);
   }
+  button:disabled { opacity: 0.5; cursor: default; }
   button.primary {
     background: var(--accent);
     color: #212121;
@@ -90,6 +117,11 @@
   button.flat {
     background: transparent;
     color: var(--accent);
+  }
+  button.outlined {
+    background: #303030;
+    border: 1px solid var(--divider);
+    color: var(--text);
   }
   .alarm-card {
     background: var(--card);
@@ -103,36 +135,27 @@
     gap: 12px;
   }
   .alarm-card.disabled .alarm-time,
-  .alarm-card.disabled .alarm-sub {
-    color: var(--muted);
-  }
+  .alarm-card.disabled .alarm-sub { color: var(--muted); }
   .alarm-time {
     font-size: 32px;
     font-weight: 300;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
   }
-  .alarm-sub {
-    font-size: 13px;
-    color: var(--text2);
-    margin-top: 4px;
-  }
+  .alarm-sub { font-size: 13px; color: var(--text2); margin-top: 4px; }
   .alarm-meta {
     font-size: 12px;
     color: var(--muted);
-    margin-top: 2px;
+    margin-top: 3px;
     font-variant-numeric: tabular-nums;
   }
-  .card-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
+  .card-controls { display: flex; align-items: center; gap: 8px; }
   .switch {
     position: relative;
     display: inline-block;
     width: 44px;
     height: 24px;
+    flex-shrink: 0;
   }
   .switch input { opacity: 0; width: 0; height: 0; }
   .slider {
@@ -154,7 +177,7 @@
     border-radius: 50%;
     transition: .18s;
   }
-  .switch input:checked + .slider { background: rgba(128,203,196,0.55); }
+  .switch input:checked + .slider { background: rgba(255,255,255,0.28); }
   .switch input:checked + .slider:before {
     transform: translateX(20px);
     background: var(--accent);
@@ -162,34 +185,56 @@
   .panel {
     background: var(--card);
     border-radius: 2px;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.36);
     padding: 18px;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
   }
   .panel h2 {
     margin: 0 0 14px;
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
   }
-  .form-row {
-    margin-bottom: 14px;
-  }
+  .form-row { margin-bottom: 14px; }
   .form-row label {
     display: block;
     font-size: 12px;
     color: var(--text2);
     margin-bottom: 6px;
   }
-  input[type="time"], input[type="text"], input[type="password"], select {
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 12px;
+  }
+  input[type="time"], input[type="text"], input[type="number"], input[type="password"], select, textarea {
     width: 100%;
     padding: 10px 12px;
     border: 1px solid var(--divider);
     border-radius: 2px;
     background: #303030;
     color: var(--text);
-    font-size: 15px;
+    font-size: 14px;
+    font-family: inherit;
     font-variant-numeric: tabular-nums;
   }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+  .setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--divider);
+  }
+  .setting-row:last-child { border-bottom: 0; }
+  .setting-title { font-size: 14px; color: var(--text); }
+  .setting-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
   .days-row {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
@@ -207,22 +252,15 @@
     color: #212121;
     border-color: var(--accent);
   }
-  .presets {
+  .presets, .inline-row {
     display: flex;
     gap: 8px;
     margin-top: 8px;
     flex-wrap: wrap;
+    align-items: center;
   }
-  .presets button {
-    padding: 5px 10px;
-    font-size: 11px;
-    background: #303030;
-  }
-  .checks {
-    display: flex;
-    gap: 18px;
-    flex-wrap: wrap;
-  }
+  .presets button { padding: 5px 10px; font-size: 11px; background: #303030; }
+  .checks { display: flex; gap: 18px; flex-wrap: wrap; }
   .checks label {
     display: inline-flex;
     align-items: center;
@@ -236,13 +274,9 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 14px;
+    flex-wrap: wrap;
   }
-  .empty {
-    text-align: center;
-    color: var(--muted);
-    padding: 36px 12px;
-    font-size: 14px;
-  }
+  .empty { text-align: center; color: var(--muted); padding: 36px 12px; font-size: 14px; }
   .hidden { display: none !important; }
   .error-banner {
     background: #5D2A2A;
@@ -252,22 +286,57 @@
     margin-bottom: 14px;
     font-size: 13px;
   }
+  .info-banner {
+    background: #2B3B39;
+    color: #E0F2F1;
+    padding: 10px 14px;
+    border-radius: 2px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    border-left: 3px solid var(--accent);
+  }
+  .mono-box {
+    background: #303030;
+    border: 1px solid var(--divider);
+    border-radius: 2px;
+    padding: 8px 10px;
+    font-family: monospace;
+    font-size: 12px;
+    word-break: break-all;
+    color: var(--text2);
+  }
+  .cal-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 14px;
+  }
+  .cal-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
 </style>
 </head>
 <body>
 <header>
-  <div>
-    <div class="brand">Plinth · Alarms</div>
-    <div class="status-line" id="device-status">Connecting…</div>
+  <div class="header-top">
+    <div>
+      <div class="brand">Plinth · Desk Clock Control</div>
+      <div class="status-line" id="device-status">Connecting…</div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button onclick="refreshCurrentTab()">Refresh</button>
+      <button class="primary" id="btn-header-new-alarm" onclick="switchTab('alarms'); openEditor(null);">+ New Alarm</button>
+    </div>
   </div>
-  <div style="display:flex;gap:8px;align-items:center;">
-    <button onclick="refreshAll()">Refresh</button>
-    <button class="primary" onclick="openEditor(null)">+ New Alarm</button>
-  </div>
+  <nav class="tabs">
+    <button class="tab-btn active" id="tab-btn-alarms" onclick="switchTab('alarms')">Alarms</button>
+    <button class="tab-btn" id="tab-btn-calendar" onclick="switchTab('calendar')">Calendar Sync</button>
+    <button class="tab-btn" id="tab-btn-settings" onclick="switchTab('settings')">Settings</button>
+  </nav>
 </header>
 
 <main>
   <div id="error-box" class="error-banner hidden"></div>
+  <div id="info-box" class="info-banner hidden"></div>
 
   <div id="pin-panel" class="panel hidden">
     <h2>Enter Plinth PIN</h2>
@@ -280,73 +349,359 @@
     </div>
   </div>
 
-  <div class="toolbar-actions">
-    <div class="next-banner" id="next-alarm-banner">No upcoming alarms</div>
-  </div>
-
-  <div id="editor-panel" class="panel hidden">
-    <h2 id="editor-title">New Alarm</h2>
-    <div class="form-row">
-      <label for="alarm-time">Time</label>
-      <input id="alarm-time" type="time" value="07:00">
+  <!-- TAB 1: ALARMS -->
+  <section id="tab-alarms">
+    <div class="toolbar-actions">
+      <div class="next-banner" id="next-alarm-banner">No upcoming alarms</div>
     </div>
-    <div class="form-row">
-      <label>Repeat</label>
-      <div class="days-row" id="days-grid"></div>
-      <div class="presets">
-        <button type="button" onclick="setMask(0)">Once</button>
-        <button type="button" onclick="setMask(31)">Weekdays</button>
-        <button type="button" onclick="setMask(96)">Weekends</button>
-        <button type="button" onclick="setMask(127)">Every day</button>
+
+    <div id="editor-panel" class="panel hidden">
+      <h2 id="editor-title">New Alarm</h2>
+      <div class="form-row">
+        <label for="alarm-time">Time</label>
+        <input id="alarm-time" type="time" value="07:00">
+      </div>
+      <div class="form-row">
+        <label>Repeat</label>
+        <div class="days-row" id="days-grid"></div>
+        <div class="presets">
+          <button type="button" onclick="setMask(0)">Once</button>
+          <button type="button" onclick="setMask(31)">Weekdays</button>
+          <button type="button" onclick="setMask(96)">Weekends</button>
+          <button type="button" onclick="setMask(127)">Every day</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="alarm-label">Label</label>
+          <input id="alarm-label" type="text" maxlength="80" placeholder="Optional label">
+        </div>
+        <div class="form-row">
+          <label for="alarm-snooze">Snooze duration</label>
+          <select id="alarm-snooze">
+            <option value="5">5 minutes</option>
+            <option value="9" selected>9 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="20">20 minutes</option>
+            <option value="30">30 minutes</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="alarm-sound">Alarm sound</label>
+        <select id="alarm-sound" onchange="updateSoundDeleteVisibility()"></select>
+        <div class="setting-desc" id="sound-storage-hint" style="margin-top:6px;"></div>
+        <div class="inline-row">
+          <input type="file" id="sound-upload-input" accept="audio/*" style="max-width:260px;font-size:12px;">
+          <button type="button" class="outlined" id="btn-upload-sound" onclick="uploadSoundFile()">Upload to Plinth Folder</button>
+          <button type="button" class="danger hidden" id="btn-delete-sound" onclick="deleteSelectedSound()">Delete File</button>
+        </div>
+      </div>
+      <div class="form-row checks">
+        <label><input id="alarm-vibrate" type="checkbox" checked> Vibrate</label>
+        <label><input id="alarm-ramp" type="checkbox" checked> Gentle fade-in (30s)</label>
+      </div>
+      <div class="actions-end">
+        <button type="button" class="flat" onclick="closeEditor()">Cancel</button>
+        <button type="button" class="primary" onclick="saveAlarm()">Save Alarm</button>
       </div>
     </div>
-    <div class="form-row">
-      <label for="alarm-label">Label</label>
-      <input id="alarm-label" type="text" maxlength="80" placeholder="Optional label">
-    </div>
-    <div class="form-row">
-      <label for="alarm-snooze">Snooze duration</label>
-      <select id="alarm-snooze">
-        <option value="5">5 minutes</option>
-        <option value="9" selected>9 minutes</option>
-        <option value="10">10 minutes</option>
-        <option value="15">15 minutes</option>
-        <option value="20">20 minutes</option>
-        <option value="30">30 minutes</option>
-      </select>
-    </div>
-    <div class="form-row checks">
-      <label><input id="alarm-vibrate" type="checkbox" checked> Vibrate</label>
-      <label><input id="alarm-ramp" type="checkbox" checked> Gentle fade-in (30s)</label>
-    </div>
-    <div class="actions-end">
-      <button type="button" class="flat" onclick="closeEditor()">Cancel</button>
-      <button type="button" class="primary" onclick="saveAlarm()">Save</button>
-    </div>
-  </div>
 
-  <div id="alarms-list"></div>
+    <div id="alarms-list"></div>
+  </section>
+
+  <!-- TAB 2: CALENDAR SYNC -->
+  <section id="tab-calendar" class="hidden">
+    <div class="panel">
+      <h2>Google Account &amp; OAuth (No GMS)</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title" id="cal-account-title">Checking connection…</div>
+          <div class="setting-desc" id="cal-oauth-summary"></div>
+        </div>
+        <div class="inline-row" style="margin-top:0;">
+          <button class="outlined" onclick="toggleOAuthBox()">Configure OAuth</button>
+          <button class="primary hidden" id="btn-cal-connect" onclick="startRemoteGoogleAuth()">Sign In</button>
+          <button class="danger hidden" id="btn-cal-disconnect" onclick="disconnectGoogleAccount()">Disconnect</button>
+        </div>
+      </div>
+
+      <div id="oauth-config-box" class="hidden" style="margin-top:14px;border-top:1px solid var(--divider);padding-top:14px;">
+        <div class="form-row">
+          <label>Import Desktop App client_secret.json</label>
+          <input type="file" id="oauth-json-file" accept=".json,application/json" onchange="loadOAuthJsonFile(this)">
+        </div>
+        <div class="grid-2">
+          <div class="form-row">
+            <label for="oauth-client-id">Client ID</label>
+            <input id="oauth-client-id" type="text" placeholder="...apps.googleusercontent.com">
+          </div>
+          <div class="form-row">
+            <label for="oauth-client-secret">Client Secret</label>
+            <input id="oauth-client-secret" type="password" placeholder="GOCSPX-...">
+          </div>
+        </div>
+        <div class="actions-end">
+          <button class="flat" onclick="toggleOAuthBox(false)">Cancel</button>
+          <button class="primary" onclick="saveOAuthCreds()">Save OAuth Credentials</button>
+        </div>
+      </div>
+
+      <div id="oauth-signin-box" class="hidden" style="margin-top:14px;border-top:1px solid var(--divider);padding-top:14px;">
+        <div class="setting-desc" style="margin-bottom:8px;">
+          1. Open the authorization URL below, approve Calendar/Contacts/Tasks read-only permissions.<br>
+          2. Google redirects to <code>http://127.0.0.1:49152/callback?code=...</code> (the browser error page is expected).<br>
+          3. Copy the full redirect URL from your address bar and paste it below.
+        </div>
+        <div class="mono-box" id="oauth-auth-url-text"></div>
+        <div class="inline-row" style="margin-bottom:12px;">
+          <a id="oauth-auth-link" href="#" target="_blank" rel="noopener"><button type="button" class="outlined">Open Google Sign-In</button></a>
+        </div>
+        <div class="form-row">
+          <label for="oauth-redirect-paste">Final redirect URL or code</label>
+          <input id="oauth-redirect-paste" type="text" placeholder="http://127.0.0.1:49152/callback?state=...&code=...">
+        </div>
+        <div class="actions-end">
+          <button class="flat" onclick="document.getElementById('oauth-signin-box').classList.add('hidden')">Cancel</button>
+          <button class="primary" onclick="completeRemoteGoogleAuth()">Complete Sign-In &amp; Sync</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Calendar Sync Controls</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Sync status</div>
+          <div class="setting-desc" id="cal-sync-status-line">Never synced</div>
+        </div>
+        <button class="primary" id="btn-cal-sync-now" onclick="syncCalendarNow()">Sync Now</button>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="form-row">
+          <label for="cal-lookahead">Event list time range</label>
+          <select id="cal-lookahead">
+            <option value="7">Next 7 days</option>
+            <option value="14">Next 14 days</option>
+            <option value="30">Next 30 days</option>
+            <option value="60">Next 60 days</option>
+            <option value="month_end">Rest of current month</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="cal-interval">Background sync frequency</label>
+          <select id="cal-interval">
+            <option value="30">Every 30 minutes</option>
+            <option value="60">Every hour</option>
+            <option value="180">Every 3 hours</option>
+            <option value="0">Manual sync only</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Sync Google Contacts birthdays</div></div>
+        <label class="switch"><input id="cal-birthdays" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Sync Google Tasks</div></div>
+        <label class="switch"><input id="cal-tasks" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Include undated tasks</div></div>
+        <label class="switch"><input id="cal-undated" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Start week on Monday</div></div>
+        <label class="switch"><input id="cal-week-mon" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="actions-end">
+        <button class="primary" onclick="saveCalendarPrefs()">Save Calendar Preferences</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Calendars to Display</h2>
+      <div id="visible-calendars-list" class="setting-desc">Sync once to load your calendars.</div>
+      <div class="actions-end">
+        <button class="primary" id="btn-save-visible-cals" onclick="saveVisibleCalendars()">Save &amp; Resync</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: FULL DEVICE SETTINGS -->
+  <section id="tab-settings" class="hidden">
+    <div class="panel">
+      <h2>Clock Display</h2>
+      <div class="setting-row">
+        <div><div class="setting-title">24-hour format</div></div>
+        <label class="switch"><input id="set-use24h" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Show seconds</div></div>
+        <label class="switch"><input id="set-seconds" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Burn-in pixel shift</div><div class="setting-desc">Subtly shift clock position every 60 seconds</div></div>
+        <label class="switch"><input id="set-burnin" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="form-row">
+          <label for="set-accent">Accent color</label>
+          <select id="set-accent">
+            <option value="teal">Teal 200 (Default)</option>
+            <option value="amber">Amber 300</option>
+            <option value="blue_grey">Blue Grey 300</option>
+            <option value="red">Red 300 (Night Vision)</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label for="set-brightness">Desk display brightness: <span id="set-brightness-val">50</span>%</label>
+          <input id="set-brightness" type="range" min="1" max="100" oninput="document.getElementById('set-brightness-val').textContent=this.value">
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Ambient Schedule &amp; Proximity Wake</h2>
+      <div class="setting-row">
+        <div><div class="setting-title">Enable ambient schedule</div></div>
+        <label class="switch"><input id="set-amb-enabled" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="form-row">
+          <label for="set-amb-start">Start time</label>
+          <input id="set-amb-start" type="time">
+        </div>
+        <div class="form-row">
+          <label for="set-amb-end">End time</label>
+          <input id="set-amb-end" type="time">
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Active days</label>
+        <div class="days-row" id="amb-days-grid"></div>
+      </div>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="set-amb-wake-sec">Proximity wake duration: <span id="set-amb-wake-sec-val">7</span>s</label>
+          <input id="set-amb-wake-sec" type="range" min="3" max="30" oninput="document.getElementById('set-amb-wake-sec-val').textContent=this.value">
+        </div>
+        <div class="form-row">
+          <label for="set-amb-wake-bri">Ambient wake brightness: <span id="set-amb-wake-bri-val">15</span>%</label>
+          <input id="set-amb-wake-bri" type="range" min="1" max="50" oninput="document.getElementById('set-amb-wake-bri-val').textContent=this.value">
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="set-non-root">Non-root blackout behavior</label>
+        <select id="set-non-root">
+          <option value="black_screen">Black screen (keeps proximity wake live)</option>
+          <option value="display_sleep">Display sleep (allows system screen timeout)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Root Hardware Control (LCD Backlight)</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Enable root backlight off</div>
+          <div class="setting-desc" id="set-root-sysfs-summary">Not probed</div>
+        </div>
+        <label class="switch"><input id="set-root-enabled" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
+        <label for="set-root-override">Backlight sysfs node override (leave blank for auto-detect)</label>
+        <input id="set-root-override" type="text" placeholder="/sys/class/leds/lcd-backlight/brightness">
+      </div>
+      <div class="inline-row">
+        <button type="button" class="outlined" onclick="probeRootSysfs()">Probe Sysfs Path</button>
+        <button type="button" class="outlined" id="btn-root-test" onclick="runRootBacklightTest()">Test Backlight Off (3s)</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Alarms &amp; Storage</h2>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="set-default-snooze">Default snooze duration</label>
+          <select id="set-default-snooze">
+            <option value="5">5 minutes</option>
+            <option value="9">9 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="20">20 minutes</option>
+            <option value="30">30 minutes</option>
+          </select>
+        </div>
+        <div class="setting-row" style="border-bottom:0;padding-top:18px;">
+          <div><div class="setting-title">Default gentle fade-in (30s)</div></div>
+          <label class="switch"><input id="set-default-ramp" type="checkbox"><span class="slider"></span></label>
+        </div>
+      </div>
+      <div class="setting-desc" id="set-storage-status"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Local Network Web UI &amp; API</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Enable LAN Web UI &amp; API</div>
+          <div class="setting-desc" id="set-web-port-info">Active port: --</div>
+        </div>
+        <label class="switch"><input id="set-web-enabled" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="grid-2" style="margin-top:12px;">
+        <div class="form-row">
+          <label for="set-web-port">Preferred port (0 for auto, or 1024-65535)</label>
+          <input id="set-web-port" type="number" min="0" max="65535">
+        </div>
+        <div class="form-row">
+          <label for="set-web-pin">API &amp; Web PIN (<span id="set-pin-state">not set</span>)</label>
+          <input id="set-web-pin" type="password" placeholder="Leave blank to keep unchanged">
+        </div>
+      </div>
+      <div class="inline-row">
+        <button type="button" class="flat" onclick="clearWebPinSetting()">Clear Saved PIN</button>
+      </div>
+    </div>
+
+    <div class="actions-end">
+      <button class="primary" onclick="saveAllSettings()">Save All Settings</button>
+    </div>
+  </section>
 </main>
 
 <script>
 const DAY_LABELS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+const ACCENT_MAP = { teal: "#80CBC4", amber: "#FFD54F", blue_grey: "#90A4AE", red: "#E57373" };
+
+let activeTab = "alarms";
 let currentStatus = null;
 let alarmsCache = [];
+let soundsCache = null;
+let settingsCache = null;
+let calendarStatusCache = null;
 let editingId = null;
 let editMask = 0;
+let editAmbientMask = 127;
+let pendingOAuthSessionId = "";
 
 function getPin() { return localStorage.getItem("plinth_pin") || ""; }
 function savePin() {
   localStorage.setItem("plinth_pin", document.getElementById("pin-input").value.trim());
   document.getElementById("pin-panel").classList.add("hidden");
-  refreshAll();
+  refreshCurrentTab();
 }
 
 async function api(path, opts = {}) {
-  const headers = Object.assign({ "Content-Type": "application/json" }, opts.headers || {});
+  const isRaw = opts.rawBody === true;
+  const headers = Object.assign(isRaw ? {} : { "Content-Type": "application/json" }, opts.headers || {});
   const pin = getPin();
   if (pin) headers["X-Plinth-Pin"] = pin;
-  const res = await fetch(path, Object.assign({}, opts, { headers }));
+  const fetchOpts = Object.assign({}, opts, { headers });
+  delete fetchOpts.rawBody;
+  const res = await fetch(path, fetchOpts);
   const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
   if (res.status === 401 && data.error === "pin_required") {
     document.getElementById("pin-panel").classList.remove("hidden");
@@ -363,32 +718,118 @@ function showError(msg) {
   el.classList.remove("hidden");
 }
 
+function showInfo(msg) {
+  const el = document.getElementById("info-box");
+  if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+function switchTab(name) {
+  activeTab = name;
+  ["alarms", "calendar", "settings"].forEach(t => {
+    document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+    document.getElementById("tab-btn-" + t).classList.toggle("active", t === name);
+  });
+  showInfo("");
+  refreshCurrentTab();
+}
+
+function applyAccentCss(accentKey) {
+  const hex = ACCENT_MAP[accentKey] || "#80CBC4";
+  document.documentElement.style.setProperty("--accent", hex);
+}
+
 function formatAlarmTime(hour, minute, use24h) {
-  if (use24h) {
-    return String(hour).padStart(2,"0") + ":" + String(minute).padStart(2,"0");
-  }
+  if (use24h) return String(hour).padStart(2,"0") + ":" + String(minute).padStart(2,"0");
   const suffix = hour >= 12 ? "PM" : "AM";
   const h12 = (hour % 12) === 0 ? 12 : (hour % 12);
   return h12 + ":" + String(minute).padStart(2,"0") + " " + suffix;
 }
 
-function renderDaysGrid() {
-  const grid = document.getElementById("days-grid");
+function minutesToHhMm(mins) {
+  const m = Math.max(0, Math.min(1439, Number(mins) || 0));
+  return String(Math.floor(m / 60)).padStart(2,"0") + ":" + String(m % 60).padStart(2,"0");
+}
+
+function renderDayGrid(elId, mask, toggleCb) {
+  const grid = document.getElementById(elId);
   grid.innerHTML = "";
   DAY_LABELS.forEach((lbl, idx) => {
     const bit = 1 << idx;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "day-btn" + ((editMask & bit) ? " active" : "");
+    btn.className = "day-btn" + ((mask & bit) ? " active" : "");
     btn.textContent = lbl;
-    btn.onclick = () => { editMask ^= bit; renderDaysGrid(); };
+    btn.onclick = () => toggleCb(bit);
     grid.appendChild(btn);
   });
 }
 
+function renderDaysGrid() {
+  renderDayGrid("days-grid", editMask, bit => { editMask ^= bit; renderDaysGrid(); });
+}
+
+function renderAmbientDaysGrid() {
+  renderDayGrid("amb-days-grid", editAmbientMask, bit => { editAmbientMask ^= bit; renderAmbientDaysGrid(); });
+}
+
 function setMask(mask) { editMask = mask; renderDaysGrid(); }
 
-function openEditor(alarm) {
+function populateSoundDropdown(selectedUri) {
+  const select = document.getElementById("alarm-sound");
+  select.innerHTML = "";
+  const data = soundsCache || { systemDefaults: [{ uri: null, title: "Default alarm sound" }, { uri: "", title: "Silent" }], uploadedFiles: [], storageFiles: [], systemTones: [] };
+
+  function addGroup(label, items) {
+    if (!items || !items.length) return;
+    const grp = document.createElement("optgroup");
+    grp.label = label;
+    items.forEach(item => {
+      const opt = document.createElement("option");
+      opt.value = item.uri === null ? "__DEFAULT__" : item.uri;
+      opt.textContent = item.relativePath ? (item.title + " (" + item.relativePath + ")") : item.title;
+      opt.dataset.category = item.category || "";
+      grp.appendChild(opt);
+    });
+    select.appendChild(grp);
+  }
+
+  addGroup("Standard", data.systemDefaults);
+  addGroup("Plinth Uploaded Folder", data.uploadedFiles);
+  addGroup("Phone Internal Storage", data.storageFiles);
+  addGroup("System Alarm Tones", data.systemTones);
+
+  const targetVal = (selectedUri === null || selectedUri === undefined) ? "__DEFAULT__" : selectedUri;
+  let matched = false;
+  for (const opt of select.options) {
+    if (opt.value === targetVal) { matched = true; break; }
+  }
+  if (!matched && selectedUri) {
+    const custom = document.createElement("option");
+    custom.value = selectedUri;
+    custom.textContent = "Custom (" + selectedUri + ")";
+    select.appendChild(custom);
+  }
+  select.value = targetVal;
+
+  const hint = document.getElementById("sound-storage-hint");
+  if (soundsCache) {
+    hint.textContent = soundsCache.allFilesGranted
+      ? ("Folder: " + soundsCache.soundsFolder)
+      : ("All Files Access not granted on phone yet — uploads save to: " + soundsCache.soundsFolder);
+  }
+  updateSoundDeleteVisibility();
+}
+
+function updateSoundDeleteVisibility() {
+  const select = document.getElementById("alarm-sound");
+  const opt = select.options[select.selectedIndex];
+  const isUploaded = opt && opt.dataset.category === "uploaded";
+  document.getElementById("btn-delete-sound").classList.toggle("hidden", !isUploaded);
+}
+
+async function openEditor(alarm) {
   editingId = alarm ? alarm.id : null;
   document.getElementById("editor-title").textContent = alarm ? "Edit Alarm" : "New Alarm";
   const h = alarm ? alarm.hour : 7;
@@ -401,6 +842,10 @@ function openEditor(alarm) {
   document.getElementById("alarm-ramp").checked = alarm ? !!alarm.volumeRamp : (currentStatus ? !!currentStatus.defaultVolumeRamp : true);
   renderDaysGrid();
   document.getElementById("editor-panel").classList.remove("hidden");
+  try {
+    soundsCache = await api("/api/v1/sounds");
+  } catch (_) {}
+  populateSoundDropdown(alarm ? alarm.ringtoneUri : null);
 }
 
 function closeEditor() {
@@ -408,17 +853,60 @@ function closeEditor() {
   editingId = null;
 }
 
+async function uploadSoundFile() {
+  const input = document.getElementById("sound-upload-input");
+  const file = input.files && input.files[0];
+  if (!file) { showError("Choose an audio file first."); return; }
+  const btn = document.getElementById("btn-upload-sound");
+  try {
+    showError("");
+    btn.disabled = true;
+    const saved = await api("/api/v1/sounds?filename=" + encodeURIComponent(file.name), {
+      method: "POST",
+      rawBody: true,
+      headers: { "Content-Type": file.type || "application/octet-stream", "X-Filename": file.name },
+      body: file
+    });
+    soundsCache = await api("/api/v1/sounds");
+    populateSoundDropdown(saved.uri);
+    input.value = "";
+    showInfo("Uploaded audio: " + saved.title);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteSelectedSound() {
+  const select = document.getElementById("alarm-sound");
+  const val = select.value;
+  if (!val || val === "__DEFAULT__" || !confirm("Delete this uploaded audio file from Plinth?")) return;
+  try {
+    showError("");
+    await api("/api/v1/sounds?uri=" + encodeURIComponent(val), { method: "DELETE" });
+    soundsCache = await api("/api/v1/sounds");
+    populateSoundDropdown(null);
+    showInfo("Deleted custom audio file.");
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
 async function saveAlarm() {
   try {
     showError("");
     const timeVal = document.getElementById("alarm-time").value || "07:00";
     const [hh, mm] = timeVal.split(":").map(Number);
+    const rawSound = document.getElementById("alarm-sound").value;
+    const ringtoneUri = rawSound === "__DEFAULT__" ? null : rawSound;
     const payload = {
       hour: hh,
       minute: mm,
       enabled: true,
       daysMask: editMask,
       label: document.getElementById("alarm-label").value.trim(),
+      ringtoneUri: ringtoneUri,
       snoozeMinutes: Number(document.getElementById("alarm-snooze").value),
       vibrate: document.getElementById("alarm-vibrate").checked,
       volumeRamp: document.getElementById("alarm-ramp").checked
@@ -429,7 +917,7 @@ async function saveAlarm() {
       await api("/api/v1/alarms/" + editingId, { method: "PUT", body: JSON.stringify(payload) });
     }
     closeEditor();
-    await refreshAll();
+    await refreshAlarmsTab();
   } catch (e) { showError(e.message); }
 }
 
@@ -437,7 +925,7 @@ async function toggleAlarm(id, enabled) {
   try {
     showError("");
     await api("/api/v1/alarms/" + id + "/toggle", { method: "POST", body: JSON.stringify({ enabled }) });
-    await refreshAll();
+    await refreshAlarmsTab();
   } catch (e) { showError(e.message); }
 }
 
@@ -446,11 +934,11 @@ async function deleteAlarm(id) {
   try {
     showError("");
     await api("/api/v1/alarms/" + id, { method: "DELETE" });
-    await refreshAll();
+    await refreshAlarmsTab();
   } catch (e) { showError(e.message); }
 }
 
-function renderList() {
+function renderAlarmsList() {
   const container = document.getElementById("alarms-list");
   if (!alarmsCache.length) {
     container.innerHTML = '<div class="empty">No alarms scheduled. Tap "+ New Alarm" to create one.</div>';
@@ -476,6 +964,7 @@ function renderList() {
     const meta = document.createElement("div");
     meta.className = "alarm-meta";
     const parts = ["Snooze " + a.snoozeMinutes + "m"];
+    if (a.ringtoneTitle) parts.push(a.ringtoneTitle);
     if (a.volumeRamp) parts.push("Fade-in");
     if (a.vibrate) parts.push("Vibrate");
     meta.textContent = parts.join(" · ");
@@ -492,8 +981,7 @@ function renderList() {
     cb.onchange = () => toggleAlarm(a.id, cb.checked);
     const sl = document.createElement("span");
     sl.className = "slider";
-    sw.appendChild(cb);
-    sw.appendChild(sl);
+    sw.appendChild(cb); sw.appendChild(sl);
 
     const editBtn = document.createElement("button");
     editBtn.className = "flat";
@@ -505,44 +993,362 @@ function renderList() {
     delBtn.textContent = "Del";
     delBtn.onclick = () => deleteAlarm(a.id);
 
-    right.appendChild(sw);
-    right.appendChild(editBtn);
-    right.appendChild(delBtn);
-
-    card.appendChild(left);
-    card.appendChild(right);
+    right.appendChild(sw); right.appendChild(editBtn); right.appendChild(delBtn);
+    card.appendChild(left); card.appendChild(right);
     container.appendChild(card);
   }
 }
 
-async function refreshAll() {
+async function refreshStatusHeader() {
+  const status = await api("/api/v1/status");
+  currentStatus = status;
+  if (status.accentColor) applyAccentCss(status.accentColor);
+  const dt = new Date(status.deviceTimeMillis);
+  document.getElementById("device-status").textContent =
+    "Device time: " + dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
+    " · " + status.timezone + (status.appVersion ? (" · v" + status.appVersion) : "");
+  const banner = document.getElementById("next-alarm-banner");
+  if (status.nextAlarm) {
+    const nt = new Date(status.nextAlarm.triggerMillis);
+    banner.textContent = "Next alarm: " +
+      nt.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
+      (status.nextAlarm.label ? (" · " + status.nextAlarm.label) : "") +
+      (status.nextAlarm.isSnooze ? " (Snoozed)" : "");
+  } else {
+    banner.textContent = "No upcoming alarms";
+  }
+}
+
+async function refreshAlarmsTab() {
+  await refreshStatusHeader();
+  const list = await api("/api/v1/alarms");
+  alarmsCache = list.alarms || [];
+  renderAlarmsList();
+}
+
+/* ---- CALENDAR SYNC TAB ---- */
+function toggleOAuthBox(force) {
+  const box = document.getElementById("oauth-config-box");
+  if (typeof force === "boolean") box.classList.toggle("hidden", !force);
+  else box.classList.toggle("hidden");
+}
+
+function loadOAuthJsonFile(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      showError("");
+      await api("/api/v1/calendar/oauth", { method: "POST", body: JSON.stringify({ credentialsJson: reader.result }) });
+      toggleOAuthBox(false);
+      showInfo("Saved OAuth credentials from JSON.");
+      await refreshCalendarTab();
+    } catch (e) { showError(e.message); }
+  };
+  reader.readAsText(file);
+}
+
+async function saveOAuthCreds() {
   try {
     showError("");
-    const [status, list] = await Promise.all([api("/api/v1/status"), api("/api/v1/alarms")]);
-    currentStatus = status;
-    alarmsCache = list.alarms || [];
-    const dt = new Date(status.deviceTimeMillis);
-    document.getElementById("device-status").textContent =
-      "Device time: " + dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
-      " · " + status.timezone;
-    const banner = document.getElementById("next-alarm-banner");
-    if (status.nextAlarm) {
-      const nt = new Date(status.nextAlarm.triggerMillis);
-      banner.textContent = "Next alarm: " +
-        nt.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hour12: !status.use24Hour }) +
-        (status.nextAlarm.label ? (" · " + status.nextAlarm.label) : "") +
-        (status.nextAlarm.isSnooze ? " (Snoozed)" : "");
+    const clientId = document.getElementById("oauth-client-id").value.trim();
+    const clientSecret = document.getElementById("oauth-client-secret").value.trim();
+    await api("/api/v1/calendar/oauth", { method: "POST", body: JSON.stringify({ clientId, clientSecret }) });
+    toggleOAuthBox(false);
+    showInfo("Saved Google Cloud OAuth credentials.");
+    await refreshCalendarTab();
+  } catch (e) { showError(e.message); }
+}
+
+async function startRemoteGoogleAuth() {
+  try {
+    showError("");
+    const res = await api("/api/v1/calendar/auth/start", { method: "POST", body: "{}" });
+    pendingOAuthSessionId = res.sessionId;
+    document.getElementById("oauth-auth-url-text").textContent = res.authUrl;
+    document.getElementById("oauth-auth-link").href = res.authUrl;
+    document.getElementById("oauth-redirect-paste").value = "";
+    document.getElementById("oauth-signin-box").classList.remove("hidden");
+  } catch (e) { showError(e.message); }
+}
+
+async function completeRemoteGoogleAuth() {
+  try {
+    showError("");
+    const redirectInput = document.getElementById("oauth-redirect-paste").value.trim();
+    const res = await api("/api/v1/calendar/auth/complete", {
+      method: "POST",
+      body: JSON.stringify({ sessionId: pendingOAuthSessionId, redirectInput, autoSync: true })
+    });
+    document.getElementById("oauth-signin-box").classList.add("hidden");
+    showInfo("Connected Google account: " + res.accountEmail);
+    await refreshCalendarTab();
+  } catch (e) { showError(e.message); }
+}
+
+async function disconnectGoogleAccount() {
+  if (!confirm("Disconnect Google account and clear cached calendar data?")) return;
+  try {
+    showError("");
+    await api("/api/v1/calendar/auth/disconnect", { method: "POST", body: "{}" });
+    showInfo("Google account disconnected.");
+    await refreshCalendarTab();
+  } catch (e) { showError(e.message); }
+}
+
+async function syncCalendarNow() {
+  const btn = document.getElementById("btn-cal-sync-now");
+  try {
+    showError("");
+    btn.disabled = true;
+    const res = await api("/api/v1/calendar/sync", { method: "POST", body: "{}" });
+    showInfo("Synced " + res.result.itemCount + " items across " + res.result.calendarCount + " calendars.");
+    await refreshCalendarTab();
+  } catch (e) { showError(e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function saveCalendarPrefs() {
+  try {
+    showError("");
+    const payload = {
+      calendar: {
+        lookahead: document.getElementById("cal-lookahead").value,
+        syncIntervalMinutes: Number(document.getElementById("cal-interval").value),
+        syncBirthdays: document.getElementById("cal-birthdays").checked,
+        syncTasks: document.getElementById("cal-tasks").checked,
+        includeUndatedTasks: document.getElementById("cal-undated").checked,
+        weekStartMonday: document.getElementById("cal-week-mon").checked
+      }
+    };
+    settingsCache = await api("/api/v1/settings", { method: "PATCH", body: JSON.stringify(payload) });
+    showInfo("Saved calendar preferences.");
+  } catch (e) { showError(e.message); }
+}
+
+async function saveVisibleCalendars() {
+  const cbs = document.querySelectorAll(".cal-vis-cb");
+  if (!cbs.length) return;
+  const visibleIds = [];
+  cbs.forEach(cb => { if (cb.checked) visibleIds.push(cb.value); });
+  try {
+    showError("");
+    await api("/api/v1/calendar/visible", { method: "PUT", body: JSON.stringify({ visibleCalendarIds: visibleIds, syncNow: true }) });
+    showInfo("Updated visible calendars and resynced.");
+    await refreshCalendarTab();
+  } catch (e) { showError(e.message); }
+}
+
+async function refreshCalendarTab() {
+  await refreshStatusHeader();
+  const [st, settings] = await Promise.all([api("/api/v1/calendar/status"), api("/api/v1/settings")]);
+  calendarStatusCache = st;
+  settingsCache = settings;
+  applyAccentCss(settings.clock.accentColor);
+
+  document.getElementById("cal-account-title").textContent = st.signedIn
+    ? ("Connected: " + (st.accountEmail || "Google Account"))
+    : "Google account not connected";
+  document.getElementById("cal-oauth-summary").textContent = st.oauthConfigured
+    ? ("OAuth Client ID: " + st.oauthClientIdPreview)
+    : "OAuth Client ID/Secret not configured yet";
+  document.getElementById("btn-cal-connect").classList.toggle("hidden", st.signedIn);
+  document.getElementById("btn-cal-disconnect").classList.toggle("hidden", !st.signedIn);
+
+  document.getElementById("cal-sync-status-line").textContent = st.lastSyncMillis > 0
+    ? ("Synced " + new Date(st.lastSyncMillis).toLocaleString() + " · " + st.itemCount + " items (" + st.lastSyncStatus + ")")
+    : "Never synced";
+
+  const c = settings.calendar;
+  document.getElementById("cal-lookahead").value = c.lookahead;
+  document.getElementById("cal-interval").value = String(c.syncIntervalMinutes);
+  document.getElementById("cal-birthdays").checked = !!c.syncBirthdays;
+  document.getElementById("cal-tasks").checked = !!c.syncTasks;
+  document.getElementById("cal-undated").checked = !!c.includeUndatedTasks;
+  document.getElementById("cal-week-mon").checked = !!c.weekStartMonday;
+
+  const list = document.getElementById("visible-calendars-list");
+  if (!st.calendars || !st.calendars.length) {
+    list.textContent = "Sync once to load your Google calendar list.";
+  } else {
+    list.innerHTML = "";
+    st.calendars.forEach(cal => {
+      const row = document.createElement("label");
+      row.className = "cal-item";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.className = "cal-vis-cb";
+      cb.value = cal.id;
+      cb.checked = !!cal.visible;
+      const sw = document.createElement("span");
+      sw.className = "cal-swatch";
+      sw.style.background = cal.colorHex || "#80CBC4";
+      const span = document.createElement("span");
+      span.textContent = cal.summary + (cal.isPrimary ? " (Primary)" : "");
+      row.appendChild(cb); row.appendChild(sw); row.appendChild(span);
+      list.appendChild(row);
+    });
+  }
+}
+
+/* ---- SETTINGS TAB ---- */
+function applySettingsToForm(s) {
+  settingsCache = s;
+  applyAccentCss(s.clock.accentColor);
+
+  document.getElementById("set-use24h").checked = !!s.clock.use24Hour;
+  document.getElementById("set-seconds").checked = !!s.clock.showSeconds;
+  document.getElementById("set-burnin").checked = !!s.clock.burnInShift;
+  document.getElementById("set-accent").value = s.clock.accentColor;
+  document.getElementById("set-brightness").value = s.clock.deskBrightness;
+  document.getElementById("set-brightness-val").textContent = s.clock.deskBrightness;
+
+  document.getElementById("set-amb-enabled").checked = !!s.ambient.enabled;
+  document.getElementById("set-amb-start").value = minutesToHhMm(s.ambient.startMinutes);
+  document.getElementById("set-amb-end").value = minutesToHhMm(s.ambient.endMinutes);
+  editAmbientMask = s.ambient.daysMask;
+  renderAmbientDaysGrid();
+  document.getElementById("set-amb-wake-sec").value = s.ambient.wakeSeconds;
+  document.getElementById("set-amb-wake-sec-val").textContent = s.ambient.wakeSeconds;
+  document.getElementById("set-amb-wake-bri").value = s.ambient.wakeBrightness;
+  document.getElementById("set-amb-wake-bri-val").textContent = s.ambient.wakeBrightness;
+  document.getElementById("set-non-root").value = s.ambient.nonRootBehavior;
+
+  document.getElementById("set-root-enabled").checked = !!s.root.enabled;
+  document.getElementById("set-root-override").value = s.root.sysfsPathOverride || "";
+  document.getElementById("set-root-sysfs-summary").textContent = s.root.detectedSysfsPath
+    ? ("Detected: " + s.root.detectedSysfsPath + " (max " + s.root.maxBrightness + ")")
+    : "Sysfs path not probed yet";
+
+  document.getElementById("set-default-snooze").value = String(s.alarms.defaultSnoozeMinutes);
+  document.getElementById("set-default-ramp").checked = !!s.alarms.defaultVolumeRamp;
+  document.getElementById("set-storage-status").textContent =
+    (s.storage.allFilesGranted ? "All Files Access granted" : "All Files Access not granted yet on device") +
+    " · Alarm folder: " + s.storage.soundsFolder;
+
+  document.getElementById("set-web-enabled").checked = !!s.webServer.enabled;
+  document.getElementById("set-web-port").value = s.webServer.preferredPort;
+  document.getElementById("set-web-port-info").textContent = "Currently listening on port " + s.webServer.activePort;
+  document.getElementById("set-pin-state").textContent = s.webServer.pinSet ? "enabled" : "not set";
+  document.getElementById("set-web-pin").value = "";
+}
+
+async function refreshSettingsTab() {
+  await refreshStatusHeader();
+  const s = await api("/api/v1/settings");
+  applySettingsToForm(s);
+}
+
+async function probeRootSysfs() {
+  try {
+    showError("");
+    const res = await api("/api/v1/settings/root/probe", { method: "POST", body: "{}" });
+    document.getElementById("set-root-sysfs-summary").textContent = res.rootAvailable
+      ? ("Detected: " + (res.detectedSysfsPath || "none") + " (max " + res.maxBrightness + ")")
+      : "Root (su) unavailable on device";
+    showInfo(res.rootAvailable ? "Root backlight probe completed." : "Root access unavailable.");
+  } catch (e) { showError(e.message); }
+}
+
+async function runRootBacklightTest() {
+  const btn = document.getElementById("btn-root-test");
+  try {
+    showError("");
+    btn.disabled = true;
+    showInfo("Turning LCD backlight off for 3 seconds…");
+    const res = await api("/api/v1/settings/root/test", { method: "POST", body: "{}" });
+    showInfo("Backlight restored cleanly on " + (res.detail || "device"));
+  } catch (e) { showError(e.message); }
+  finally { btn.disabled = false; }
+}
+
+async function clearWebPinSetting() {
+  try {
+    showError("");
+    const updated = await api("/api/v1/settings", { method: "PATCH", body: JSON.stringify({ webServer: { pin: "" } }) });
+    localStorage.removeItem("plinth_pin");
+    applySettingsToForm(updated);
+    showInfo("Cleared Web/API PIN.");
+  } catch (e) { showError(e.message); }
+}
+
+async function saveAllSettings() {
+  const webEnabled = document.getElementById("set-web-enabled").checked;
+  if (!webEnabled && !confirm("Disabling the LAN Web UI will stop this remote page until re-enabled in Phone Settings. Continue?")) {
+    return;
+  }
+  const newPin = document.getElementById("set-web-pin").value.trim();
+  const webPayload = {
+    enabled: webEnabled,
+    preferredPort: Number(document.getElementById("set-web-port").value)
+  };
+  if (newPin.length > 0) webPayload.pin = newPin;
+
+  const payload = {
+    clock: {
+      use24Hour: document.getElementById("set-use24h").checked,
+      showSeconds: document.getElementById("set-seconds").checked,
+      burnInShift: document.getElementById("set-burnin").checked,
+      accentColor: document.getElementById("set-accent").value,
+      deskBrightness: Number(document.getElementById("set-brightness").value)
+    },
+    ambient: {
+      enabled: document.getElementById("set-amb-enabled").checked,
+      startTime: document.getElementById("set-amb-start").value || "23:00",
+      endTime: document.getElementById("set-amb-end").value || "06:30",
+      daysMask: editAmbientMask,
+      wakeSeconds: Number(document.getElementById("set-amb-wake-sec").value),
+      wakeBrightness: Number(document.getElementById("set-amb-wake-bri").value),
+      nonRootBehavior: document.getElementById("set-non-root").value
+    },
+    root: {
+      enabled: document.getElementById("set-root-enabled").checked,
+      sysfsPathOverride: document.getElementById("set-root-override").value.trim()
+    },
+    alarms: {
+      defaultSnoozeMinutes: Number(document.getElementById("set-default-snooze").value),
+      defaultVolumeRamp: document.getElementById("set-default-ramp").checked
+    },
+    webServer: webPayload
+  };
+
+  try {
+    showError("");
+    const prevPort = settingsCache ? settingsCache.webServer.activePort : null;
+    const updated = await api("/api/v1/settings", { method: "PATCH", body: JSON.stringify(payload) });
+    if (newPin.length > 0) localStorage.setItem("plinth_pin", newPin);
+    applySettingsToForm(updated);
+    if (!webEnabled) {
+      showInfo("Saved settings. Web UI disabled on device.");
+    } else if (prevPort && updated.webServer.preferredPort !== 0 && updated.webServer.preferredPort !== prevPort) {
+      showInfo("Saved settings. Server restarting on port " + updated.webServer.preferredPort + "…");
     } else {
-      banner.textContent = "No upcoming alarms";
+      showInfo("Saved all device settings.");
     }
-    renderList();
+    await refreshStatusHeader();
+  } catch (e) { showError(e.message); }
+}
+
+async function refreshCurrentTab() {
+  try {
+    showError("");
+    if (activeTab === "alarms") await refreshAlarmsTab();
+    else if (activeTab === "calendar") await refreshCalendarTab();
+    else if (activeTab === "settings") await refreshSettingsTab();
   } catch (e) {
     if (e.message !== "PIN required") showError(e.message);
   }
 }
 
-refreshAll();
-setInterval(refreshAll, 10000);
+refreshCurrentTab();
+setInterval(() => {
+  if (activeTab === "alarms" && document.getElementById("editor-panel").classList.contains("hidden")) {
+    refreshAlarmsTab().catch(() => {});
+  } else {
+    refreshStatusHeader().catch(() => {});
+  }
+}, 10000);
 </script>
 </body>
 </html>

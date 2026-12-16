@@ -38,9 +38,10 @@ Plinth is a lightweight horizontal desk and bedside alarm clock built specifical
 - **Zero Playback-Time Polling:** Computes live playback progress locally from `SystemClock.elapsedRealtime()` using reported position, duration, and speed until paused or stopped.
 - Sends user button actions (`play`, `pause`, `toggle`, `previous`, `next`, `seek`) to connected clients via event-driven HTTP long-polling.
 
-### 4. Doze-Safe Alarm System
+### 4. Doze-Safe Alarm System & Custom Storage Sounds
 - Schedules exact alarms with `AlarmManager.setAlarmClock()`, integrating with the system alarm indicator and bypassing Android 7 Doze restrictions.
-- Persists alarms locally (`AlarmRepository`) with weekday repeat bitmasks, custom labels, vibration, configurable snooze duration, system ringtone picker, and optional 30-second volume ramp on `AudioManager.STREAM_ALARM`.
+- Persists alarms locally (`AlarmRepository`) with weekday repeat bitmasks, custom labels, vibration, configurable snooze duration, and optional 30-second volume ramp on `AudioManager.STREAM_ALARM`.
+- Supports system alarm ringtones, silent mode, internal storage audio browsing, and direct audio file uploads saved into `Plinth/Alarms` (backed by `READ`/`WRITE_EXTERNAL_STORAGE` on Android 7-10 and `MANAGE_EXTERNAL_STORAGE` All Files Access on Android 11+).
 - Automatically reschedules armed alarms and active snoozes after reboot, package replacement, time changes, or timezone changes (`BootReceiver`).
 
 ### 5. Ambient Schedule, Proximity Wake & Root Backlight Control
@@ -52,7 +53,11 @@ Plinth is a lightweight horizontal desk and bedside alarm clock built specifical
 ### 6. Embedded LAN Web UI & REST API
 - Runs automatically inside `AlarmWebServerService` while Plinth is open (toggleable in Settings).
 - Binds preferred port `8420` by default (configurable `1024-65535` or `0` for automatic) with fallback to an OS-assigned free port (`ServerSocket(0)`), and advertises `_plinth-alarm._tcp.` via Android `NsdManager`.
-- Serves an embedded dark Web UI at `/` for managing alarms from any browser on the LAN and exposes JSON REST endpoints under `/api/v1/status`, `/api/v1/alarms`, and `/api/v1/media` with optional `X-Plinth-Pin` / `Authorization: Bearer` authentication.
+- Serves an embedded Material Dark 1 Web UI at `/` with dedicated **Alarms**, **Calendar Sync**, and **Settings** tabs:
+  - Create/edit/toggle/delete alarms, select device ringtones or internal storage audio, and upload custom sound files directly into `Plinth/Alarms`
+  - Configure Google Cloud Desktop OAuth credentials, run browser PKCE sign-in, choose visible calendars, and trigger calendar syncs
+  - View and update every Plinth preference (Clock, Calendar, Ambient, Root sysfs probe/3s test, Alarm defaults, Storage folder, and LAN server port/PIN)
+- Exposes JSON REST endpoints under `/api/v1/status`, `/api/v1/alarms`, `/api/v1/sounds`, `/api/v1/settings`, `/api/v1/calendar/*`, and `/api/v1/media` with optional `X-Plinth-Pin` / `Authorization: Bearer` authentication.
 - Full protocol documentation for companion apps is maintained in [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md).
 
 ---

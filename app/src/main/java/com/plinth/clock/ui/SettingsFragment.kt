@@ -2,11 +2,14 @@ package com.plinth.clock.ui
 
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.widget.EditText
@@ -17,10 +20,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmItem
 import com.plinth.clock.alarm.AlarmTimeCalculator
+import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.ambient.AmbientScheduleEvaluator
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.calendar.CalendarRepository
@@ -34,6 +39,7 @@ import com.plinth.clock.databinding.DialogOauthSigninBinding
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServerService
 import com.plinth.clock.server.AlarmWebServerState
+import com.plinth.clock.server.SettingsApiCodec
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +60,25 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private var webUrlPref: Preference? = null
     private var webPortPref: Preference? = null
     private var webPinPref: Preference? = null
+    private var storagePref: Preference? = null
+    private var lastLoadedAccentKey: String? = null
+
+    private val storagePermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            refreshStorageSummary()
+        }
+
+    private val remoteSettingsReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val ctx = getContext() ?: return
+            if (PlinthPrefs.getAccentOption(ctx).key != lastLoadedAccentKey) {
+                activity?.recreate()
+                return
+            }
+            syncWidgetsFromPrefs()
+            refreshDynamicSummaries()
+        }
+    }
 
     private var lastDetectedPath: String? = null
     private var lastMaxBrightness: Int = 255
@@ -85,6 +110,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.preferences, rootKey)
+        lastLoadedAccentKey = PlinthPrefs.getAccentOption(requireContext()).key
 
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_USE_24H)?.setOnPreferenceChangeListener { _, newValue ->
             val use24 = newValue as? Boolean ?: false
@@ -99,6 +125,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         setupCalendarPreferences()
         setupWebServerPreferences()
+        setupStoragePreference()
 
         startTimePref = findPreference("pref_ambient_start_picker")
         endTimePref = findPreference("pref_ambient_end_picker")
@@ -144,10 +171,26 @@ class SettingsFragment : PreferenceFragmentCompat() {
         refreshDynamicSummaries()
     }
 
+    override fun onStart() {
+        super.onStart()
+        val ctx = context ?: return
+        val filter = IntentFilter().apply {
+            addAction(SettingsApiCodec.ACTION_SETTINGS_CHANGED)
+            addAction(GoogleSyncClient.ACTION_CALENDAR_UPDATED)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ctx.registerReceiver(remoteSettingsReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            ctx.registerReceiver(remoteSettingsReceiver, filter)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         testBacklightPref?.isEnabled = true
         testBacklightPref?.setSummary(R.string.pref_summary_root_test)
+        syncWidgetsFromPrefs()
         refreshDynamicSummaries()
         if (PlinthPrefs.isRootBacklightEnabled(requireContext())) {
             probeSysfsDisplay()
@@ -160,6 +203,65 @@ class SettingsFragment : PreferenceFragmentCompat() {
         if (BacklightController.isBacklightCurrentlyZero()) {
             BacklightController.restoreOriginalBrightness(requireContext())
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val ctx = context ?: return
+        try {
+            ctx.unregisterReceiver(remoteSettingsReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    private fun setupStoragePreference() {
+        storagePref = findPreference("pref_storage_all_files")
+        storagePref?.setOnPreferenceClickListener {
+            val ctx = requireContext()
+            StoragePermissionPrompt.launchGrantFlow(ctx) {
+                storagePermLauncher.launch(StoragePermissionPrompt.LEGACY_PERMISSIONS)
+            }
+            true
+        }
+    }
+
+    private fun refreshStorageSummary() {
+        val ctx = context ?: return
+        val granted = StorageAudioHelper.hasStoragePermission(ctx)
+        val folder = StorageAudioHelper.getAlarmSoundsDirectory(ctx).absolutePath
+        storagePref?.summary = if (granted) {
+            getString(R.string.pref_summary_storage_granted, folder)
+        } else {
+            getString(R.string.pref_summary_storage_missing, folder)
+        }
+    }
+
+    private fun syncWidgetsFromPrefs() {
+        val ctx = context ?: return
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_USE_24H)?.isChecked = PlinthPrefs.use24Hour(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_SHOW_SECONDS)?.isChecked = PlinthPrefs.showSeconds(ctx)
+        findPreference<ListPreference>(PlinthPrefs.KEY_ACCENT_COLOR)?.value = PlinthPrefs.getAccentOption(ctx).key
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_BURN_IN_SHIFT)?.isChecked = PlinthPrefs.isBurnInShiftEnabled(ctx)
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_DESK_BRIGHTNESS)?.value = PlinthPrefs.getDeskBrightness(ctx)
+
+        findPreference<ListPreference>(PlinthPrefs.KEY_CALENDAR_LOOKAHEAD)?.value = PlinthPrefs.getCalendarLookaheadOption(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_SYNC_BIRTHDAYS)?.isChecked = PlinthPrefs.isSyncBirthdaysEnabled(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_SYNC_TASKS)?.isChecked = PlinthPrefs.isSyncTasksEnabled(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_INCLUDE_UNDATED_TASKS)?.isChecked = PlinthPrefs.includeUndatedTasks(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_WEEK_START_MON)?.isChecked = PlinthPrefs.isCalendarWeekStartMonday(ctx)
+        findPreference<ListPreference>(PlinthPrefs.KEY_CALENDAR_SYNC_INTERVAL_MIN)?.value =
+            PlinthPrefs.getCalendarSyncIntervalMinutes(ctx).toString()
+
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_AMBIENT_ENABLED)?.isChecked = PlinthPrefs.isAmbientEnabled(ctx)
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_AMBIENT_WAKE_SECONDS)?.value = PlinthPrefs.getAmbientWakeSeconds(ctx)
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_AMBIENT_WAKE_BRIGHTNESS)?.value = PlinthPrefs.getAmbientWakeBrightness(ctx)
+        findPreference<ListPreference>(PlinthPrefs.KEY_NON_ROOT_BEHAVIOR)?.value = PlinthPrefs.getNonRootBehavior(ctx)
+
+        rootTogglePref?.isChecked = PlinthPrefs.isRootBacklightEnabled(ctx)
+        findPreference<ListPreference>(PlinthPrefs.KEY_DEFAULT_SNOOZE_MINUTES)?.value =
+            PlinthPrefs.getDefaultSnoozeMinutes(ctx).toString()
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_DEFAULT_VOLUME_RAMP)?.isChecked = PlinthPrefs.isDefaultVolumeRamp(ctx)
+        webEnabledPref?.isChecked = PlinthPrefs.isWebServerEnabled(ctx)
     }
 
     private fun setupCalendarPreferences() {
@@ -206,6 +308,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         updateSysfsSummary()
         refreshCalendarSummaries()
         refreshWebServerSummaries()
+        refreshStorageSummary()
     }
 
     private fun refreshCalendarSummaries() {

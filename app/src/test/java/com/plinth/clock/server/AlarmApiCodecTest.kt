@@ -139,4 +139,23 @@ class AlarmApiCodecTest {
         assertEquals(9, updated.snoozeMinutes)
         assertTrue(updated.volumeRamp)
     }
+
+    @Test
+    fun parseCreateAndPatchAlarm_handlesRingtoneUriAndTitle() {
+        val created = AlarmApiCodec.parseCreateAlarm(
+            rawBody = """{"hour":6,"minute":0,"ringtoneUri":"file:///storage/emulated/0/Plinth/Alarms/wake.mp3"}""",
+            defaultSnoozeMinutes = 9,
+            defaultVolumeRamp = true
+        ).getOrThrow()
+        assertEquals("file:///storage/emulated/0/Plinth/Alarms/wake.mp3", created.ringtoneUri)
+
+        val json = AlarmApiCodec.alarmToJson(created, ringtoneTitle = "wake.mp3")
+        assertEquals("wake.mp3", json.getString("ringtoneTitle"))
+
+        val silentPatched = AlarmApiCodec.applyPatchAlarm(created, """{"ringtoneUri":""}""").getOrThrow()
+        assertEquals("", silentPatched.ringtoneUri)
+
+        val invalidScheme = AlarmApiCodec.applyPatchAlarm(created, """{"ringtoneUri":"https://evil.example/sound.mp3"}""")
+        assertTrue(invalidScheme.isFailure)
+    }
 }

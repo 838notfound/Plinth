@@ -26,6 +26,8 @@ import com.plinth.clock.R
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.ui.AlarmRingActivity
+import java.io.File
+import java.io.FileInputStream
 
 class AlarmService : Service() {
 
@@ -122,7 +124,12 @@ class AlarmService : Service() {
 
         val candidates = ArrayList<Uri>()
         if (!rawUri.isNullOrBlank()) {
-            candidates.add(Uri.parse(rawUri))
+            val parsed = if (rawUri.startsWith("/")) {
+                Uri.fromFile(File(rawUri))
+            } else {
+                Uri.parse(rawUri)
+            }
+            candidates.add(parsed)
         }
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)?.let { candidates.add(it) }
         RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)?.let { candidates.add(it) }
@@ -150,7 +157,14 @@ class AlarmService : Service() {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
             player.setAudioAttributes(attrs)
-            player.setDataSource(applicationContext, uri)
+            val filePath = if ("file".equals(uri.scheme, ignoreCase = true)) uri.path else null
+            if (!filePath.isNullOrBlank()) {
+                FileInputStream(File(filePath)).use { fis ->
+                    player.setDataSource(fis.fd)
+                }
+            } else {
+                player.setDataSource(applicationContext, uri)
+            }
             player.isLooping = true
             player.prepare()
             if (volumeRamp) {

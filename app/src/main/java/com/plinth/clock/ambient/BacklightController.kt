@@ -69,6 +69,10 @@ object BacklightController {
 
     fun isBacklightCurrentlyZero(): Boolean = isHardwareZero
 
+    fun getCachedDetectedPath(): String? = activeSysfsPath
+
+    fun getCachedMaxBrightness(): Int = activeMaxBrightness
+
     fun safeRestoreValue(cachedOriginal: Int?, maxBrightness: Int): Int {
         val validMax = maxBrightness.coerceAtLeast(1)
         if (cachedOriginal != null && cachedOriginal > 0) {

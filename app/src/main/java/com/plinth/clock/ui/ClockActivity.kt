@@ -24,6 +24,7 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
@@ -31,6 +32,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmScheduler
 import com.plinth.clock.alarm.AlarmTimeCalculator
+import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.ambient.AmbientScheduleConfig
 import com.plinth.clock.ambient.AmbientScheduleEvaluator
 import com.plinth.clock.ambient.BacklightController
@@ -53,6 +55,7 @@ import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
 import com.plinth.clock.server.AlarmWebServerService
+import com.plinth.clock.server.SettingsApiCodec
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -92,6 +95,11 @@ class ClockActivity : AppCompatActivity() {
     private var lastObservedMediaPlaying = false
     private var isPausedCollapsePending = false
 
+    private val storagePermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            // Checked dynamically via StorageAudioHelper.hasStoragePermission when needed.
+        }
+
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             updateClockAndDate()
@@ -122,6 +130,12 @@ class ClockActivity : AppCompatActivity() {
     private val mediaChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             refreshMediaUi(resetDismiss = true)
+        }
+    }
+
+    private val settingsChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            handleRemoteSettingsUpdated()
         }
     }
 
@@ -302,10 +316,12 @@ class ClockActivity : AppCompatActivity() {
         val calFilter = IntentFilter(GoogleSyncClient.ACTION_CALENDAR_UPDATED)
         val alarmsFilter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
         val mediaFilter = IntentFilter(MediaPlaybackStore.ACTION_MEDIA_CHANGED)
+        val settingsFilter = IntentFilter(SettingsApiCodec.ACTION_SETTINGS_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(calendarUpdateReceiver, calFilter, Context.RECEIVER_NOT_EXPORTED)
             registerReceiver(alarmsChangedReceiver, alarmsFilter, Context.RECEIVER_NOT_EXPORTED)
             registerReceiver(mediaChangedReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(settingsChangedReceiver, settingsFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(calendarUpdateReceiver, calFilter)
@@ -313,6 +329,8 @@ class ClockActivity : AppCompatActivity() {
             registerReceiver(alarmsChangedReceiver, alarmsFilter)
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(mediaChangedReceiver, mediaFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(settingsChangedReceiver, settingsFilter)
         }
     }
 
@@ -334,6 +352,7 @@ class ClockActivity : AppCompatActivity() {
         calendarController.loadCacheAsync(andSyncIfStale = true)
         evaluateAmbientSchedule()
         scheduleNextTick()
+        maybePromptStoragePermission()
     }
 
     override fun onPause() {
@@ -384,6 +403,40 @@ class ClockActivity : AppCompatActivity() {
             unregisterReceiver(mediaChangedReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        try {
+            unregisterReceiver(settingsChangedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
+    }
+
+    private fun handleRemoteSettingsUpdated() {
+        val latestAccent = PlinthPrefs.getAccentOption(this)
+        if (latestAccent != currentAccent) {
+            recreate()
+            return
+        }
+        updateClockAndDate()
+        updateNextAlarmDisplay()
+        updateTodayEventDisplay()
+        updateBrightnessUiAndWindow()
+        maybeApplyBurnInShift()
+        evaluateAmbientSchedule()
+        calendarController.refreshFromCacheOnly()
+        refreshMediaUi(resetDismiss = false)
+        scheduleNextTick()
+    }
+
+    private fun maybePromptStoragePermission() {
+        if (displayState != DisplayState.NORMAL) return
+        if (StorageAudioHelper.hasStoragePermission(this) || PlinthPrefs.wasStoragePromptShown(this)) return
+
+        PlinthPrefs.setStoragePromptShown(this, true)
+        StoragePermissionPrompt.showDialog(
+            context = this,
+            onRequestLegacyRuntime = {
+                storagePermLauncher.launch(StoragePermissionPrompt.LEGACY_PERMISSIONS)
+            }
+        )
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

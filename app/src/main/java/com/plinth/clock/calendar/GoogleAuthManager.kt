@@ -119,24 +119,27 @@ class GoogleAuthManager(context: Context) {
         userInput: String,
         onComplete: (Result<String>) -> Unit
     ) {
-        val config = getOAuthConfig()
-        if (config == null) {
-            onComplete(Result.failure(IllegalStateException("Google Cloud Client ID and Secret are not configured")))
-            return
+        authExecutor.execute {
+            val result = completeManualAuthSync(session, userInput)
+            mainHandler.post { onComplete(result) }
         }
+    }
+
+    fun completeManualAuthSync(
+        session: PendingAuthSession,
+        userInput: String
+    ): Result<String> {
+        val config = getOAuthConfig()
+            ?: return Result.failure(IllegalStateException("Google Cloud Client ID and Secret are not configured"))
         val extracted = GoogleOAuthParser.extractCodeFromUserInput(userInput, session.state)
         if (extracted.isFailure) {
-            onComplete(Result.failure(extracted.exceptionOrNull()!!))
-            return
+            return Result.failure(extracted.exceptionOrNull()!!)
         }
         val code = extracted.getOrThrow()
-        authExecutor.execute {
-            try {
-                val email = exchangeCodeAndFetchEmail(config, code, session)
-                mainHandler.post { onComplete(Result.success(email)) }
-            } catch (e: Exception) {
-                mainHandler.post { onComplete(Result.failure(e)) }
-            }
+        return try {
+            Result.success(exchangeCodeAndFetchEmail(config, code, session))
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

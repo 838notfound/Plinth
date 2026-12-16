@@ -203,4 +203,22 @@
     <string name="pref_web_pin_set">PIN protection enabled (X-Plinth-Pin / Web UI)</string>
     <string name="pref_web_pin_hint">Enter PIN (leave blank for open LAN access)</string>
     <string name="action_clear">Clear</string>
+
+    <!-- Storage & Custom Alarm Sounds -->
+    <string name="storage_perm_title">Allow All Files Access</string>
+    <string name="storage_perm_msg">Plinth uses All Files Access to browse audio from internal storage and save uploaded alarm sounds in the Plinth/Alarms folder.</string>
+    <string name="storage_grant_action">Grant access</string>
+    <string name="storage_later_action">Not now</string>
+    <string name="pref_title_storage_sounds">Alarm sounds folder &amp; storage access</string>
+    <string name="pref_summary_storage_granted">All files granted · Folder: %1$s</string>
+    <string name="pref_summary_storage_missing">Tap to grant All Files Access · Fallback: %1$s</string>
+    <string name="alarm_sound_source_title">Choose alarm sound</string>
+    <string name="alarm_sound_pick_system">System alarm sounds</string>
+    <string name="alarm_sound_pick_storage">Browse internal storage &amp; Plinth folder</string>
+    <string name="alarm_sound_upload_file">Add audio file to Plinth folder</string>
+    <string name="alarm_sound_scanning">Scanning audio files…</string>
+    <string name="alarm_sound_storage_empty">No audio files found in internal storage or %1$s</string>
+    <string name="alarm_sound_saved">Saved to Plinth folder: %1$s</string>
+    <string name="alarm_sound_save_failed">Failed adding sound: %1$s</string>
+    <string name="alarm_sound_need_perm_first">All Files Access is needed to browse internal storage audio</string>
 </resources>

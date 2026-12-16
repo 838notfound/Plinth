@@ -65,8 +65,8 @@ Because Plinth serves `http://192.168.x.x:<port>` over the LAN (Android 9+ block
 
 - **Protocol:** HTTP/1.1 (`Connection: close` per request; do not assume HTTP/2 or keep-alive connection pooling across idle gaps).
 - **Encoding:** UTF-8 JSON (`Content-Type: application/json; charset=utf-8`).
-- **CORS:** Server includes `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, and `Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin`, so browser-based tools work directly.
-- **Size Limits:** Request headers max `16 KB`; request body max `512 KB` (allowing Base64 album cover uploads up to `384 KB` raw bytes).
+- **CORS:** Server includes `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, and `Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin, X-Filename`, so browser-based tools work directly.
+- **Size Limits:** Request headers max `16 KB`; JSON request body max `512 KB` (allowing Base64 album cover uploads up to `384 KB` raw bytes); `POST /api/v1/sounds` audio upload limit `16 MB` body (`15 MB` audio file).
 - **Timeout:** Request header/body read timeout on the server is `10,000 ms`. Standard requests use short client timeouts (e.g., `3–5s` connect, `5–10s` read). For long-poll command listening (`GET /api/v1/media/commands?waitMs=25000`), set client read timeout above `waitMs` (e.g., `35,000 ms`).
 
 ---
@@ -87,6 +87,7 @@ Returned by `GET /api/v1/alarms`, `GET /api/v1/alarms/{id}`, `POST /api/v1/alarm
   "daysSummary": "Weekdays",
   "label": "Wake up",
   "ringtoneUri": null,
+  "ringtoneTitle": "Default alarm sound",
   "vibrate": true,
   "snoozeMinutes": 9,
   "volumeRamp": true,
@@ -105,7 +106,8 @@ Returned by `GET /api/v1/alarms`, `GET /api/v1/alarms/{id}`, `POST /api/v1/alarm
 | `days` | `Array<String>` | `"MON".."SUN"` | Human-readable mirror of `daysMask` |
 | `daysSummary` | `String` | e.g. `"Once"`, `"Weekdays"`, `"Every day"` | Server-formatted display label |
 | `label` | `String` | `0..80` chars | Trimmed by server; `""` renders as `"Alarm"` |
-| `ringtoneUri` | `String?` | `null`, `""`, or `content://...` | Read-only via API (`null` = default alarm sound, `""` = silent) |
+| `ringtoneUri` | `String?` | `null`, `""`, `content://...`, `file://...`, or `/...` | Writable (`null` = default alarm sound, `""` = silent) |
+| `ringtoneTitle` | `String` | Human-readable sound name | Server-resolved title (`GET`/`POST`/`PUT`/`PATCH`/`toggle`) |
 | `vibrate` | `Boolean` | `true` \| `false` | Default `true` on create |
 | `snoozeMinutes` | `Int` | `1..60` | Defaults to device `defaultSnoozeMinutes` if omitted |
 | `volumeRamp` | `Boolean` | `true` \| `false` | Defaults to device `defaultVolumeRamp` if omitted (30s gentle fade-in) |
@@ -139,14 +141,18 @@ Returns server metadata, clock display preferences, and the next scheduled alarm
 ```json
 {
   "app": "Plinth",
+  "appVersion": "0.2.0",
   "apiVersion": 1,
   "serverPort": 8420,
   "deviceTimeMillis": 1765560123456,
   "timezone": "Asia/Kolkata",
   "use24Hour": false,
+  "accentColor": "teal",
   "defaultSnoozeMinutes": 9,
   "defaultVolumeRamp": true,
   "authRequired": false,
+  "allFilesGranted": true,
+  "soundsFolder": "/storage/emulated/0/Plinth/Alarms",
   "nextAlarm": {
     "id": 3,
     "triggerMillis": 1765610400000,
@@ -183,13 +189,14 @@ Creates and schedules a new alarm.
   "minute": 0,
   "days": ["MON", "TUE", "WED", "THU", "FRI"],
   "label": "Work",
+  "ringtoneUri": null,
   "enabled": true,
   "vibrate": true,
   "snoozeMinutes": 9,
   "volumeRamp": true
 }
 ```
-Required: `hour`, `minute`. All other fields are optional. Remote-created alarms default `ringtoneUri` to `null` (Plinth's default system alarm ringtone).
+Required: `hour`, `minute`. All other fields are optional. Omitted `ringtoneUri` defaults to `null` (Plinth's default system alarm ringtone); pass `""` for silent or a `uri` returned by `GET /api/v1/sounds` / `POST /api/v1/sounds`.
 
 **Response (`201 Created`):** Full `AlarmObject`.
 
@@ -356,7 +363,136 @@ Enqueues a command identically to tapping a Plinth button (useful for scripts, t
 
 ---
 
-## 8. Error Format & Codes
+## 8. Device Settings, Alarm Sounds & Calendar Sync API
+
+All device preferences, Google Calendar OAuth/sync operations, and custom/internal alarm sounds can be read and controlled remotely. Changes broadcast `SETTINGS_CHANGED` / `ALARMS_CHANGED` / `CALENDAR_UPDATED` internally so Plinth updates live on screen.
+
+### A. Device Settings (`/api/v1/settings*`)
+
+#### 1. `GET /api/v1/settings`
+Returns every device preference category and runtime status:
+
+```json
+{
+  "clock": {
+    "use24Hour": false,
+    "showSeconds": false,
+    "accentColor": "teal",
+    "burnInShift": true,
+    "deskBrightness": 50
+  },
+  "calendar": {
+    "lookahead": "14",
+    "syncBirthdays": true,
+    "syncTasks": true,
+    "includeUndatedTasks": true,
+    "weekStartMonday": true,
+    "syncIntervalMinutes": 60,
+    "hiddenCalendarIds": []
+  },
+  "ambient": {
+    "enabled": false,
+    "startMinutes": 1380,
+    "endMinutes": 390,
+    "startTime": "23:00",
+    "endTime": "06:30",
+    "daysMask": 127,
+    "days": ["MON","TUE","WED","THU","FRI","SAT","SUN"],
+    "wakeSeconds": 7,
+    "wakeBrightness": 15,
+    "nonRootBehavior": "black_screen"
+  },
+  "root": {
+    "enabled": false,
+    "sysfsPathOverride": "",
+    "detectedSysfsPath": "/sys/class/leds/lcd-backlight/brightness",
+    "maxBrightness": 255
+  },
+  "alarms": {
+    "defaultSnoozeMinutes": 9,
+    "defaultVolumeRamp": true
+  },
+  "webServer": {
+    "enabled": true,
+    "preferredPort": 8420,
+    "activePort": 8420,
+    "pinSet": false
+  },
+  "storage": {
+    "allFilesGranted": true,
+    "soundsFolder": "/storage/emulated/0/Plinth/Alarms"
+  }
+}
+```
+
+#### 2. `PATCH /api/v1/settings` (or `PUT /api/v1/settings`)
+Updates any subset of categories/fields.
+- **Validation constraints:**
+  - `clock.accentColor`: `"teal" | "amber" | "blue_grey" | "red"`
+  - `clock.deskBrightness`: `1..100`
+  - `calendar.lookahead`: `"7" | "14" | "30" | "60" | "month_end"`
+  - `calendar.syncIntervalMinutes`: `0 | 30 | 60 | 180` (`0` = manual)
+  - `ambient.startMinutes` / `endMinutes`: `0..1439` (or `ambient.startTime` / `endTime`: `"HH:MM"`)
+  - `ambient.days` (`["MON", ...]`) or `ambient.daysMask` (`0..127`)
+  - `ambient.wakeSeconds`: `3..30`
+  - `ambient.wakeBrightness`: `1..50`
+  - `ambient.nonRootBehavior`: `"black_screen" | "display_sleep"`
+  - `alarms.defaultSnoozeMinutes`: `5 | 9 | 10 | 15 | 20 | 30`
+  - `webServer.preferredPort`: `0` (auto) or `1024..65535`
+  - `webServer.pin`: pass string to set new PIN, `""` to clear, or **omit** to keep unchanged.
+- Enabling `root.enabled: true` probes `su` synchronously and returns `400 root_unavailable` if root is unavailable.
+- Changing `webServer.preferredPort` or `webServer.enabled` schedules a restart `250 ms` after sending the HTTP `200 OK` response.
+
+#### 3. `POST /api/v1/settings/root/probe` & `POST /api/v1/settings/root/test`
+- `probe` probes `su` and sysfs paths (`/sys/class/leds/lcd-backlight/brightness`, `/sys/class/backlight/*/brightness`, `/sys/class/leds/*backlight*/brightness`, or `sysfsPathOverride`).
+- `test` turns hardware backlight off (`0`) for 3 seconds and guarantees restoration (`200 OK` with `{"success":true,"detail":...}`).
+
+---
+
+### B. Alarm Sounds & Internal Storage Upload (`/api/v1/sounds`)
+
+#### 1. `GET /api/v1/sounds`
+Returns storage permission status, Plinth's upload folder path (`Plinth/Alarms` on internal storage when `MANAGE_EXTERNAL_STORAGE` / storage access is granted), default/silent items, uploaded files, internal storage audio files, and system alarm tones:
+
+```json
+{
+  "allFilesGranted": true,
+  "soundsFolder": "/storage/emulated/0/Plinth/Alarms",
+  "systemDefaults": [
+    { "uri": null, "title": "Default alarm sound", "category": "default", "sizeBytes": 0, "relativePath": "" },
+    { "uri": "", "title": "Silent", "category": "silent", "sizeBytes": 0, "relativePath": "" }
+  ],
+  "systemTones": [ ... ],
+  "uploadedFiles": [ ... ],
+  "storageFiles": [ ... ]
+}
+```
+Pass any returned `"uri"` into `POST /api/v1/alarms` or `PATCH /api/v1/alarms/{id}` (`ringtoneUri`).
+
+#### 2. `POST /api/v1/sounds`
+Uploads an audio file (`mp3`, `ogg`, `wav`, `m4a`, `aac`, `flac`, `opus`, `mid`, `midi`, `amr`, `3gp`; max `15 MB` file / `16 MB` body) into `Plinth/Alarms`:
+- **Option 1 — Raw binary upload:** Send raw file bytes as HTTP body with `?filename=my_alarm.mp3` or header `X-Filename: my_alarm.mp3` (`Content-Type: audio/mpeg` or `application/octet-stream`).
+- **Option 2 — JSON Base64 upload:** `{"filename": "my_alarm.mp3", "dataBase64": "..."}` (`Content-Type: application/json`).
+- **Response (`201 Created`):** Sound entry with saved `"uri"` (`file:///...`), `"title"`, `"sizeBytes"`, and `"relativePath"`.
+
+#### 3. `DELETE /api/v1/sounds?uri=...` (or `?filename=...`)
+Deletes a custom uploaded file strictly inside Plinth's `Alarms` folder.
+
+---
+
+### C. Google Calendar Sync & Remote OAuth (`/api/v1/calendar/*`)
+
+1. `GET /api/v1/calendar/status` — returns `oauthConfigured`, `oauthClientIdPreview`, `signedIn`, `accountEmail`, `lastSyncMillis`, `lastSyncStatus`, `itemCount`, `calendars` (`{id, summary, colorHex, isPrimary, visible}`), and `hiddenCalendarIds`.
+2. `POST /api/v1/calendar/oauth` — configures Desktop App OAuth credentials via `{"clientId":"...","clientSecret":"..."}` OR `{"credentialsJson":"<raw client_secret.json>"}`.
+3. `POST /api/v1/calendar/auth/start` — starts a remote PKCE session and returns `{"sessionId":"...","authUrl":"https://accounts.google.com/o/oauth2/v2/auth?...","redirectUri":"http://127.0.0.1:49152/callback"}`. Open `authUrl` in the client browser and copy the redirected `http://127.0.0.1:49152/callback?code=...` URL.
+4. `POST /api/v1/calendar/auth/complete` — finishes OAuth sign-in with `{"sessionId":"...","redirectInput":"<url or code>","autoSync":true}`.
+5. `POST /api/v1/calendar/auth/disconnect` — revokes local tokens, clears cached events, and cancels background sync jobs.
+6. `POST /api/v1/calendar/sync` — runs immediate Google Calendar + Contacts Birthdays + Tasks sync and returns `{"result": {...}, "status": {...}}`.
+7. `PUT /api/v1/calendar/visible` — updates displayed calendars (`{"visibleCalendarIds":[...],"syncNow":true}` or `{"hiddenCalendarIds":[...]}`).
+
+---
+
+## 9. Error Format & Codes
 
 Every error response uses JSON:
 ```json
@@ -368,21 +504,25 @@ Every error response uses JSON:
 
 | HTTP Status | `error` Code | Cause |
 |---|---|---|
-| `400` | `validation_error` | Invalid JSON or invalid alarm/media/command fields (e.g., negative timestamps, >384 KB artwork, invalid Base64, bad URL scheme) |
+| `400` | `validation_error` | Invalid JSON or invalid alarm/settings/media/command fields |
 | `400` | `invalid_id` | Non-numeric or `<= 0` alarm `{id}` in path |
+| `400` | `root_unavailable` / `root_test_failed` | `su` unavailable or sysfs backlight test failed |
+| `400` | `upload_error` / `delete_error` | Unsupported/empty audio upload or file deletion error |
+| `400` | `oauth_unconfigured` / `auth_failed` / `auth_session_expired` / `sync_failed` | Google OAuth or sync failure |
 | `401` | `pin_required` | Missing or invalid `X-Plinth-Pin` / `Authorization: Bearer` header |
 | `404` | `alarm_not_found` | Alarm ID does not exist |
 | `404` | `not_found` | Unknown path |
 | `405` | `method_not_allowed` | Unsupported HTTP verb for the endpoint |
+| `413` | `payload_too_large` | Body exceeds `512 KB` (JSON) or `16 MB` (`/api/v1/sounds`) |
 
 ---
 
-## 9. Client Implementation Best Practices
+## 10. Client Implementation Best Practices
 
-### Alarms
-1. **Always refetch after mutations (or refresh `/api/v1/alarms` + `/api/v1/status` together):** Alarms can also be created, edited, snoozed, or dismissed directly on the Plinth bedside screen, so refresh when the client app returns to foreground and allow pull-to-refresh (or lightweight 10–30s foreground polling of `/api/v1/status` + `/api/v1/alarms`).
-2. **Respect `use24Hour` & `timezone` from `/api/v1/status`:** Display alarm times cleanly alongside the countdown computed from `nextTriggerMillis` vs. `deviceTimeMillis` (adjusting for minor client clock skew if desired).
-3. **Preserve `ringtoneUri` transparently:** Because ringtone URIs are Android `content://` references local to the Plinth device, the API does not accept raw `ringtoneUri` writes; show a read-only indicator if `ringtoneUri` is `""` (Silent) or a custom URI, or `"Default alarm sound"` when `null`.
+### Alarms & Settings
+1. **Always refetch after mutations (or refresh `/api/v1/alarms`, `/api/v1/settings`, and `/api/v1/status` together):** Alarms and settings can also be modified directly on the Plinth bedside screen, so refresh when returning to foreground.
+2. **Respect `use24Hour` & `timezone` from `/api/v1/status`:** Display alarm times cleanly alongside the countdown computed from `nextTriggerMillis` vs. `deviceTimeMillis`.
+3. **Select or upload alarm sounds via `/api/v1/sounds`:** Fetch `GET /api/v1/sounds` when opening the alarm editor so the user can pick system tones, internal storage files, or upload custom audio via `POST /api/v1/sounds` and write the selected `"uri"` into `ringtoneUri`.
 4. **Handle reachability gracefully:** If the Plinth device is asleep/off-network or its IP changed via DHCP, fall back to re-resolving `_plinth-alarm._tcp.` via `NsdManager` before showing a connection error and manual `host:port` prompt.
 
 ### Android Companion Client for Media Sync

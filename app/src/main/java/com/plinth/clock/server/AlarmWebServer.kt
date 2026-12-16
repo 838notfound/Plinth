@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Base64
 import com.plinth.clock.alarm.AlarmRepository
 import com.plinth.clock.alarm.AlarmScheduler
+import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.media.MediaAction
 import com.plinth.clock.media.MediaApiCodec
 import com.plinth.clock.media.MediaPlaybackStore
@@ -25,12 +26,14 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
 
-data class HttpRequest(
+class HttpRequest(
     val method: String,
     val path: String,
     val headers: Map<String, String>,
     val body: String,
-    val query: String = ""
+    val query: String = "",
+    val bodyBytes: ByteArray = ByteArray(0),
+    val payloadTooLarge: Boolean = false
 )
 
 data class HttpResponse(
@@ -47,6 +50,7 @@ class AlarmWebServer(
 
     private val appContext = context.applicationContext
     private val repository = AlarmRepository(appContext)
+    private val managementHandlers = ServerManagementHandlers(appContext)
     private val acceptExecutor = Executors.newSingleThreadExecutor()
     private val workerExecutor = Executors.newCachedThreadPool()
 
@@ -141,20 +145,46 @@ class AlarmWebServer(
             }
         }
 
-        val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, MAX_BODY_BYTES) ?: 0
-        val body = if (contentLength > 0) {
-            val buf = ByteArray(contentLength)
+        val isSoundUpload = method == "POST" && path == "/api/v1/sounds"
+        val maxAllowed = if (isSoundUpload) MAX_UPLOAD_BODY_BYTES else MAX_BODY_BYTES
+        val rawContentLength = headers["content-length"]?.toIntOrNull() ?: 0
+        if (rawContentLength < 0 || rawContentLength > maxAllowed) {
+            return HttpRequest(
+                method = method,
+                path = path,
+                headers = headers,
+                body = "",
+                query = query,
+                payloadTooLarge = true
+            )
+        }
+
+        val bodyBytes = if (rawContentLength > 0) {
+            val buf = ByteArray(rawContentLength)
             var offset = 0
-            while (offset < contentLength) {
-                val read = input.read(buf, offset, contentLength - offset)
+            while (offset < rawContentLength) {
+                val read = input.read(buf, offset, rawContentLength - offset)
                 if (read <= 0) break
                 offset += read
             }
-            String(buf, 0, offset, Charsets.UTF_8)
+            if (offset == buf.size) buf else buf.copyOf(offset)
         } else {
-            ""
+            ByteArray(0)
         }
-        return HttpRequest(method = method, path = path, headers = headers, body = body, query = query)
+
+        val contentType = headers["content-type"].orEmpty().lowercase(Locale.US)
+        val decodeAsText = bodyBytes.isNotEmpty() && (!isSoundUpload || contentType.contains("application/json"))
+        val bodyText = if (decodeAsText) String(bodyBytes, Charsets.UTF_8) else ""
+
+        return HttpRequest(
+            method = method,
+            path = path,
+            headers = headers,
+            body = bodyText,
+            query = query,
+            bodyBytes = bodyBytes,
+            payloadTooLarge = false
+        )
     }
 
     private fun readHeaderLines(input: BufferedInputStream): List<String>? {
@@ -211,19 +241,33 @@ class AlarmWebServer(
             }
         }
 
+        if (req.payloadTooLarge) {
+            return jsonError(413, "Payload Too Large", "payload_too_large", "Request payload exceeds size limit")
+        }
+
         val nowMs = System.currentTimeMillis()
         if (req.method == "GET" && req.path == "/api/v1/status") {
             val next = AlarmScheduler.getNextScheduledAlarm(appContext, nowMs)
+            val appVer = try {
+                @Suppress("DEPRECATION")
+                appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName ?: ""
+            } catch (_: Exception) {
+                ""
+            }
             val json = JSONObject().apply {
                 put("app", "Plinth")
+                put("appVersion", appVer)
                 put("apiVersion", 1)
                 put("serverPort", boundPort)
                 put("deviceTimeMillis", nowMs)
                 put("timezone", TimeZone.getDefault().id)
                 put("use24Hour", PlinthPrefs.use24Hour(appContext))
+                put("accentColor", PlinthPrefs.getAccentOption(appContext).key)
                 put("defaultSnoozeMinutes", PlinthPrefs.getDefaultSnoozeMinutes(appContext))
                 put("defaultVolumeRamp", PlinthPrefs.isDefaultVolumeRamp(appContext))
                 put("authRequired", configuredPin.isNotEmpty())
+                put("allFilesGranted", StorageAudioHelper.hasStoragePermission(appContext))
+                put("soundsFolder", StorageAudioHelper.getAlarmSoundsDirectory(appContext).absolutePath)
                 if (next != null) {
                     put(
                         "nextAlarm",
@@ -249,6 +293,65 @@ class AlarmWebServer(
                 )
             }
             return jsonOk(200, "OK", json)
+        }
+
+        when (req.path) {
+            "/api/v1/settings" -> return when (req.method) {
+                "GET" -> managementHandlers.handleGetSettings()
+                "PUT", "PATCH" -> managementHandlers.handlePatchSettings(req.body)
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/settings/root/probe" -> return if (req.method == "POST") {
+                managementHandlers.handleRootProbe()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/settings/root/test" -> return if (req.method == "POST") {
+                managementHandlers.handleRootTest()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/sounds" -> return when (req.method) {
+                "GET" -> managementHandlers.handleListSounds()
+                "POST" -> managementHandlers.handleUploadSound(req, parseQueryParams(req.query))
+                "DELETE" -> managementHandlers.handleDeleteSound(req, parseQueryParams(req.query))
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/calendar/status" -> return if (req.method == "GET") {
+                managementHandlers.handleGetCalendarStatus()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET")
+            }
+            "/api/v1/calendar/oauth" -> return if (req.method == "POST" || req.method == "PUT") {
+                managementHandlers.handleSaveCalendarOAuth(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/calendar/auth/start" -> return if (req.method == "POST") {
+                managementHandlers.handleCalendarAuthStart()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/calendar/auth/complete" -> return if (req.method == "POST") {
+                managementHandlers.handleCalendarAuthComplete(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/calendar/auth/disconnect" -> return if (req.method == "POST") {
+                managementHandlers.handleCalendarAuthDisconnect()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/calendar/sync" -> return if (req.method == "POST") {
+                managementHandlers.handleCalendarSyncNow()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/calendar/visible" -> return if (req.method == "PUT" || req.method == "PATCH" || req.method == "POST") {
+                managementHandlers.handleUpdateVisibleCalendars(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
         }
 
         if (req.path == "/api/v1/media") {
@@ -301,7 +404,13 @@ class AlarmWebServer(
                 "GET" -> {
                     val arr = JSONArray()
                     for (alarm in repository.getAll()) {
-                        arr.put(AlarmApiCodec.alarmToJson(alarm, nowMs))
+                        arr.put(
+                            AlarmApiCodec.alarmToJson(
+                                alarm = alarm,
+                                nowMillis = nowMs,
+                                ringtoneTitle = StorageAudioHelper.resolveSoundTitle(appContext, alarm.ringtoneUri)
+                            )
+                        )
                     }
                     jsonOk(200, "OK", JSONObject().apply { put("alarms", arr) })
                 }
@@ -332,7 +441,15 @@ class AlarmWebServer(
                 "GET" -> {
                     val alarm = repository.getById(alarmId)
                         ?: return jsonError(404, "Not Found", "alarm_not_found", "Alarm $alarmId not found")
-                    jsonOk(200, "OK", AlarmApiCodec.alarmToJson(alarm, nowMs))
+                    jsonOk(
+                        200,
+                        "OK",
+                        AlarmApiCodec.alarmToJson(
+                            alarm = alarm,
+                            nowMillis = nowMs,
+                            ringtoneTitle = StorageAudioHelper.resolveSoundTitle(appContext, alarm.ringtoneUri)
+                        )
+                    )
                 }
                 "PUT", "PATCH" -> handleUpdateAlarm(alarmId, req.body, nowMs)
                 "DELETE" -> handleDeleteAlarm(alarmId)
@@ -355,7 +472,15 @@ class AlarmWebServer(
         val saved = repository.save(draft)
         AlarmScheduler.scheduleAlarm(appContext, saved, nowMs)
         notifyAlarmsChanged()
-        return jsonOk(201, "Created", AlarmApiCodec.alarmToJson(saved, nowMs))
+        return jsonOk(
+            201,
+            "Created",
+            AlarmApiCodec.alarmToJson(
+                alarm = saved,
+                nowMillis = nowMs,
+                ringtoneTitle = StorageAudioHelper.resolveSoundTitle(appContext, saved.ringtoneUri)
+            )
+        )
     }
 
     private fun handleUpdateAlarm(alarmId: Int, body: String, nowMs: Long): HttpResponse {
@@ -367,7 +492,15 @@ class AlarmWebServer(
         val saved = repository.save(patched)
         AlarmScheduler.scheduleAlarm(appContext, saved, nowMs)
         notifyAlarmsChanged()
-        return jsonOk(200, "OK", AlarmApiCodec.alarmToJson(saved, nowMs))
+        return jsonOk(
+            200,
+            "OK",
+            AlarmApiCodec.alarmToJson(
+                alarm = saved,
+                nowMillis = nowMs,
+                ringtoneTitle = StorageAudioHelper.resolveSoundTitle(appContext, saved.ringtoneUri)
+            )
+        )
     }
 
     private fun handleToggleAlarm(alarmId: Int, body: String, nowMs: Long): HttpResponse {
@@ -387,7 +520,15 @@ class AlarmWebServer(
             ?: return jsonError(404, "Not Found", "alarm_not_found", "Alarm $alarmId not found")
         AlarmScheduler.scheduleAlarm(appContext, updated, nowMs)
         notifyAlarmsChanged()
-        return jsonOk(200, "OK", AlarmApiCodec.alarmToJson(updated, nowMs))
+        return jsonOk(
+            200,
+            "OK",
+            AlarmApiCodec.alarmToJson(
+                alarm = updated,
+                nowMillis = nowMs,
+                ringtoneTitle = StorageAudioHelper.resolveSoundTitle(appContext, updated.ringtoneUri)
+            )
+        )
     }
 
     private fun handleDeleteAlarm(alarmId: Int): HttpResponse {
@@ -507,7 +648,7 @@ class AlarmWebServer(
             .append("Content-Length: ").append(resp.bodyBytes.size).append("\r\n")
             .append("Access-Control-Allow-Origin: *\r\n")
             .append("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS\r\n")
-            .append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin\r\n")
+            .append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin, X-Filename\r\n")
             .append("Cache-Control: no-store\r\n")
             .append("Connection: close\r\n\r\n")
             .toString()
@@ -522,6 +663,7 @@ class AlarmWebServer(
         const val ACTION_ALARMS_CHANGED = "com.plinth.clock.action.ALARMS_CHANGED"
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 512 * 1024
+        private const val MAX_UPLOAD_BODY_BYTES = 16 * 1024 * 1024
 
         fun getLanIpv4Addresses(): List<String> {
             val result = ArrayList<String>()
