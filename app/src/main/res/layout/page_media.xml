@@ -1,0 +1,252 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/media_content_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:paddingStart="@dimen/plinth_space_lg"
+    android:paddingTop="@dimen/plinth_space_lg"
+    android:paddingEnd="@dimen/plinth_space_lg"
+    android:paddingBottom="@dimen/plinth_space_lg">
+
+    <androidx.constraintlayout.widget.Guideline
+        android:id="@+id/media_split_guideline"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        app:layout_constraintGuide_percent="0.40" />
+
+    <!-- Left Zone: Square Material 1 Album Cover Frame -->
+    <FrameLayout
+        android:id="@+id/media_art_frame"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginEnd="@dimen/plinth_space_lg"
+        android:background="@drawable/bg_media_art_frame"
+        android:padding="1dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintDimensionRatio="1:1"
+        app:layout_constraintEnd_toStartOf="@id/media_vertical_divider"
+        app:layout_constraintHeight_max="260dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="260dp">
+
+        <ImageView
+            android:id="@+id/img_media_art_placeholder"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_music_note"
+            app:tint="@color/plinth_text_disabled" />
+
+        <ImageView
+            android:id="@+id/img_media_album_art"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- Subtle Vertical Hairline Divider -->
+    <View
+        android:id="@+id/media_vertical_divider"
+        android:layout_width="@dimen/plinth_divider_thickness"
+        android:layout_height="0dp"
+        android:background="@color/plinth_divider"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="@id/media_split_guideline"
+        app:layout_constraintHeight_percent="0.72"
+        app:layout_constraintStart_toStartOf="@id/media_split_guideline"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Right Zone: Status, Metadata, Progress Bar & Transport Controls -->
+    <LinearLayout
+        android:id="@+id/media_details_zone"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/plinth_space_lg"
+        android:gravity="start|center_vertical"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/media_vertical_divider"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <!-- Status Header -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="36dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/text_media_status_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:letterSpacing="0.14"
+                android:text="@string/media_status_waiting"
+                android:textAllCaps="true"
+                android:textColor="@color/plinth_text_muted"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/text_media_source"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_sm"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif"
+                android:maxLines="1"
+                android:textColor="@color/plinth_text_muted"
+                android:textSize="12sp"
+                tools:text="· Spotify" />
+
+            <ImageButton
+                android:id="@+id/btn_media_clear"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/media_clear"
+                android:scaleType="center"
+                android:src="@drawable/ic_close"
+                android:visibility="gone"
+                app:tint="@color/plinth_text_muted"
+                tools:visibility="visible" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_divider_thickness"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="@dimen/plinth_space_md"
+            android:background="@color/plinth_divider_subtle" />
+
+        <!-- Song Name, Artist & Album -->
+        <TextView
+            android:id="@+id/text_media_full_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-light"
+            android:maxLines="2"
+            android:text="@string/media_empty_title"
+            android:textColor="@color/plinth_text_primary"
+            android:textSize="24sp" />
+
+        <TextView
+            android:id="@+id/text_media_full_artist"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/plinth_space_xs"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="2"
+            android:text="@string/media_empty_subtitle"
+            android:textColor="@color/plinth_text_secondary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/text_media_full_album"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:textColor="@color/plinth_text_muted"
+            android:textSize="13sp"
+            android:visibility="gone"
+            tools:text="Album Name"
+            tools:visibility="visible" />
+
+        <!-- Playback Progress Bar & Timestamps -->
+        <SeekBar
+            android:id="@+id/seek_media_progress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/plinth_space_md"
+            android:max="1000"
+            android:paddingStart="0dp"
+            android:paddingEnd="0dp"
+            tools:progress="380" />
+
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp">
+
+            <TextView
+                android:id="@+id/text_media_elapsed"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentStart="true"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum"
+                android:text="@string/media_time_unknown"
+                android:textColor="@color/plinth_text_secondary"
+                android:textSize="12sp"
+                tools:text="1:42" />
+
+            <TextView
+                android:id="@+id/text_media_duration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:fontFamily="sans-serif"
+                android:fontFeatureSettings="tnum"
+                android:text="@string/media_time_unknown"
+                android:textColor="@color/plinth_text_muted"
+                android:textSize="12sp"
+                tools:text="3:54" />
+        </RelativeLayout>
+
+        <!-- Transport Controls Row -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/plinth_space_md"
+            android:gravity="start|center_vertical"
+            android:orientation="horizontal">
+
+            <ImageButton
+                android:id="@+id/btn_media_prev"
+                android:layout_width="@dimen/plinth_touch_target_min"
+                android:layout_height="@dimen/plinth_touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/media_prev"
+                android:scaleType="center"
+                android:src="@drawable/ic_skip_previous"
+                app:tint="@color/plinth_text_primary" />
+
+            <ImageButton
+                android:id="@+id/btn_media_play_pause"
+                android:layout_width="56dp"
+                android:layout_height="56dp"
+                android:layout_marginStart="@dimen/plinth_space_lg"
+                android:layout_marginEnd="@dimen/plinth_space_lg"
+                android:background="@drawable/bg_media_btn_frame"
+                android:contentDescription="@string/media_play_pause"
+                android:elevation="2dp"
+                android:foreground="?attr/selectableItemBackground"
+                android:scaleType="center"
+                android:src="@drawable/ic_play_arrow"
+                app:tint="@color/plinth_accent_teal" />
+
+            <ImageButton
+                android:id="@+id/btn_media_next"
+                android:layout_width="@dimen/plinth_touch_target_min"
+                android:layout_height="@dimen/plinth_touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/media_next"
+                android:scaleType="center"
+                android:src="@drawable/ic_skip_next"
+                app:tint="@color/plinth_text_primary" />
+        </LinearLayout>
+    </LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

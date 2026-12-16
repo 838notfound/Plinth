@@ -1,14 +1,15 @@
-# Plinth Client Integration Guidelines (LAN Alarm API & Discovery)
+# Plinth Client Integration Guidelines (LAN Alarm & Media Control API)
 
-Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that creates, edits, toggles, and deletes alarms on a **Plinth** desk clock over your local network.
+Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
 ---
 
 ## 1. Architecture Overview
 
-- **Plinth stays the source of truth.** Plinth hosts an embedded HTTP/1.1 JSON REST server (`AlarmWebServer`) and embedded web dashboard inside `AlarmWebServerService` whenever Plinth is running and **Enable LAN Alarm Web UI** is enabled in Settings.
+- **Plinth stays the source of truth for alarms.** Plinth hosts an embedded HTTP/1.1 JSON REST server (`AlarmWebServer`) and embedded web dashboard inside `AlarmWebServerService` whenever Plinth is running and **Enable LAN Alarm Web UI** is enabled in Settings.
 - All alarm scheduling (`AlarmManager.setAlarmClock()`), ringtones, snoozing, and triggering happen strictly on the Plinth device.
 - Whenever a remote client mutates an alarm via the HTTP API, Plinth persists the change, updates the OS alarm schedule immediately, and broadcasts `com.plinth.clock.action.ALARMS_CHANGED` internally so the clock screen and alarm list update live.
+- **Event-driven media mirroring (no playback-time polling):** The client pushes media metadata (`title`, `artist`, `album`, `artworkBase64` / `artworkUrl`, `durationMillis`, `positionMillis`, `playbackSpeed`, `isPlaying`) only on state/track/seek changes. Plinth advances elapsed time locally using `SystemClock.elapsedRealtime()` until paused/stopped, and exposes user button presses (`play`, `pause`, `previous`, `next`, `seek`) to the client via a blocking long-poll endpoint (`GET /api/v1/media/commands?waitMs=25000`).
 
 ---
 
@@ -65,8 +66,8 @@ Because Plinth serves `http://192.168.x.x:<port>` over the LAN (Android 9+ block
 - **Protocol:** HTTP/1.1 (`Connection: close` per request; do not assume HTTP/2 or keep-alive connection pooling across idle gaps).
 - **Encoding:** UTF-8 JSON (`Content-Type: application/json; charset=utf-8`).
 - **CORS:** Server includes `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, and `Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin`, so browser-based tools work directly.
-- **Size Limits:** Request headers max `16 KB`; request body max `64 KB`.
-- **Timeout:** Socket read timeout on server is `10,000 ms`. Use sensible client connect/read timeouts (e.g., `3–5s` connect, `5–10s` read).
+- **Size Limits:** Request headers max `16 KB`; request body max `512 KB` (allowing Base64 album cover uploads up to `384 KB` raw bytes).
+- **Timeout:** Request header/body read timeout on the server is `10,000 ms`. Standard requests use short client timeouts (e.g., `3–5s` connect, `5–10s` read). For long-poll command listening (`GET /api/v1/media/commands?waitMs=25000`), set client read timeout above `waitMs` (e.g., `35,000 ms`).
 
 ---
 
@@ -151,10 +152,16 @@ Returns server metadata, clock display preferences, and the next scheduled alarm
     "triggerMillis": 1765610400000,
     "isSnooze": false,
     "label": "Wake up"
+  },
+  "media": {
+    "active": true,
+    "isPlaying": true,
+    "title": "Midnight City",
+    "artist": "M83"
   }
 }
 ```
-(`nextAlarm` is `null` if no alarms or snoozes are currently armed.)
+(`nextAlarm` is `null` if no alarms or snoozes are currently armed; `media.active` is `false` when no client media session is active.)
 
 ### 3. `GET /api/v1/alarms`
 Lists all saved alarms.
@@ -223,7 +230,133 @@ Cancels any scheduled system alarm for `{id}` and deletes the record.
 
 ---
 
-## 7. Error Format & Codes
+## 7. Media Control & Now Playing Sync API
+
+Plinth exposes a dedicated LAN media bridge so a phone/desktop client can report media playback once on state transitions and receive user button presses (`play`, `pause`, `previous`, `next`, `seek`) without polling playback position over HTTP.
+
+### How Plinth UI & Time Progression Behave
+- **No network polling for playback time:** When the client sends `positionMillis`, `durationMillis`, `playbackSpeed`, and `isPlaying: true`, Plinth anchors `positionMillis` to its local `SystemClock.elapsedRealtime()` and calculates advancing elapsed time locally until paused or stopped.
+- **Automatic Clock Split Mode:** As soon as active media playback is reported (`active: true`), Plinth's main clock page narrows the clock from `62%` to **`50%`** width and replaces the idle right pane with a compact Material 1 controller (**Play/Pause**, **Previous**, **Next**, track title/artist, elapsed time, expand button, and dismiss button).
+- **Full Media Controls Page (Page 2):** Swiping right past Calendar (or tapping Expand on the clock media bar) opens the full two-column Material 1 Media page with album cover, artist/album details, interactive seek bar, tabular timestamps, and transport controls.
+- **Pause / Clear behavior:** Pausing freezes playback position cleanly while keeping Play accessible; if left paused for 3 minutes (or dismissed on the clock pane), the main clock reverts to `62/38` Date/Alarm/Today mode while the full Media page retains the paused session until stopped (`DELETE /api/v1/media` or `state: "stopped"`).
+
+### Media State Object (`MediaStateObject`)
+Returned by `GET /api/v1/media`, `POST/PUT/PATCH /api/v1/media`, and `DELETE /api/v1/media`:
+
+```json
+{
+  "active": true,
+  "isPlaying": true,
+  "state": "playing",
+  "title": "Midnight City",
+  "artist": "M83",
+  "album": "Hurry Up, We're Dreaming",
+  "sourceApp": "Spotify",
+  "durationMillis": 243000,
+  "positionMillis": 42815,
+  "reportedPositionMillis": 30000,
+  "playbackSpeed": 1.0,
+  "hasArtwork": true,
+  "artworkUrl": null,
+  "artworkRevision": 4,
+  "updatedAtMillis": 1765720000000
+}
+```
+(`GET /api/v1/media?includeArtwork=1` also appends `"artworkBase64"` when raw bytes are present.)
+
+### 1. `POST /api/v1/media` (or `PUT /api/v1/media`) — Report Track / Playback Snapshot
+Call whenever playback starts, track metadata changes, playback pauses/resumes, or playback stops.
+
+**Request Body:**
+```json
+{
+  "title": "Midnight City",
+  "artist": "M83",
+  "album": "Hurry Up, We're Dreaming",
+  "sourceApp": "Spotify",
+  "isPlaying": true,
+  "state": "playing",
+  "durationMillis": 243000,
+  "positionMillis": 30000,
+  "playbackSpeed": 1.0,
+  "artworkBase64": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQ..."
+}
+```
+- **Required on `POST`/`PUT` (unless stopping):** `title`.
+- **State aliases:** Supply either `"isPlaying": true|false`, `"state": "playing"|"paused"|"stopped"`, or `"active": false`.
+- **Artwork rules:**
+  - Compress album art on the client before sending (recommended `256x256`–`384x384` JPEG at quality `75–85%`, typically `12–40 KB`; server enforces `384 KB` decoded binary max / `512 KB` total HTTP body max).
+  - `"artworkBase64"` accepts raw Base64 or a `data:image/...;base64,...` URI. Passing `null` or `""` clears artwork.
+  - Fallback `"artworkUrl"` accepts an `http://` or `https://` URL if raw bytes are unavailable.
+  - **Bandwidth optimization:** If you `POST` the same `title` + `artist` again (for example, on pause/resume or seek) and **omit** both `"artworkBase64"` and `"artworkUrl"`, Plinth preserves the already-cached cover image instead of clearing it.
+- **Response (`200 OK`):** Full `MediaStateObject`.
+
+### 2. `PATCH /api/v1/media` — Lightweight Playback State / Seek Sync
+Update any subset of `isPlaying`, `state`, `positionMillis`, `durationMillis`, `playbackSpeed`, or metadata without re-sending Base64 album art:
+
+```json
+{
+  "isPlaying": false,
+  "positionMillis": 84120
+}
+```
+**Response (`200 OK`):** Updated `MediaStateObject`.
+
+### 3. `DELETE /api/v1/media` — Stop & Clear Active Media
+Clears the current track and artwork immediately, returning Plinth's clock from `50/50` split mode back to normal `62/38` mode.
+
+**Response (`200 OK`):** Cleared `MediaStateObject` (`"active": false`, `"state": "stopped"`).
+
+### 4. `GET /api/v1/media` — Inspect Current Media State
+Returns `MediaStateObject` with live `positionMillis` computed from Plinth's local clock. Pass `?includeArtwork=1` if you also need `"artworkBase64"` back.
+
+### 5. `GET /api/v1/media/commands?afterSeq=0&waitMs=25000` — Long-Poll Transport Commands
+Receives transport commands triggered when the user taps buttons on Plinth (`play`, `pause`, `previous`, `next`, or SeekBar `seek`).
+
+- **Query parameters:**
+  - `afterSeq` (`Long`, default `0`): Return only commands with `seq > afterSeq`.
+  - `waitMs` (`Long`, default `0`, max `30000`): How long Plinth keeps the HTTP response open waiting silently if no new command is queued yet. Recommended: **`25000`** with a client HTTP read timeout of **`35000 ms`**.
+- The instant the user taps a transport button on Plinth, the waiting request wakes up and returns immediately (`< 5 ms` LAN latency). On timeout with no button taps, Plinth returns an empty `"commands": []` array cleanly.
+
+**Response (`200 OK`):**
+```json
+{
+  "latestSeq": 4,
+  "commands": [
+    {
+      "seq": 4,
+      "action": "pause",
+      "positionMillis": null,
+      "createdAtMillis": 1765720015120
+    }
+  ]
+}
+```
+
+**Possible `action` values:**
+| Action | `positionMillis` | Client Action |
+|---|---|---|
+| `"play"` | `null` | `transportControls.play()` |
+| `"pause"` | `null` | `transportControls.pause()` |
+| `"toggle"` | `null` | Toggle play/pause |
+| `"previous"` | `null` | `transportControls.skipToPrevious()` |
+| `"next"` | `null` | `transportControls.skipToNext()` |
+| `"seek"` | `Long` (`>= 0`) | `transportControls.seekTo(positionMillis)` |
+
+### 6. `POST /api/v1/media/command` — Trigger Media Command via API
+Enqueues a command identically to tapping a Plinth button (useful for scripts, testing, or web remote control):
+
+```json
+{
+  "action": "seek",
+  "positionMillis": 90000
+}
+```
+**Response (`200 OK`):** `{"command": { ... }, "media": { ... }}`.
+
+---
+
+## 8. Error Format & Codes
 
 Every error response uses JSON:
 ```json
@@ -235,7 +368,7 @@ Every error response uses JSON:
 
 | HTTP Status | `error` Code | Cause |
 |---|---|---|
-| `400` | `validation_error` | Invalid JSON or out-of-range field (`hour`, `minute`, `snoozeMinutes`, `daysMask`, day name) |
+| `400` | `validation_error` | Invalid JSON or invalid alarm/media/command fields (e.g., negative timestamps, >384 KB artwork, invalid Base64, bad URL scheme) |
 | `400` | `invalid_id` | Non-numeric or `<= 0` alarm `{id}` in path |
 | `401` | `pin_required` | Missing or invalid `X-Plinth-Pin` / `Authorization: Bearer` header |
 | `404` | `alarm_not_found` | Alarm ID does not exist |
@@ -244,9 +377,32 @@ Every error response uses JSON:
 
 ---
 
-## 8. Client Implementation Best Practices
+## 9. Client Implementation Best Practices
 
+### Alarms
 1. **Always refetch after mutations (or refresh `/api/v1/alarms` + `/api/v1/status` together):** Alarms can also be created, edited, snoozed, or dismissed directly on the Plinth bedside screen, so refresh when the client app returns to foreground and allow pull-to-refresh (or lightweight 10–30s foreground polling of `/api/v1/status` + `/api/v1/alarms`).
 2. **Respect `use24Hour` & `timezone` from `/api/v1/status`:** Display alarm times cleanly alongside the countdown computed from `nextTriggerMillis` vs. `deviceTimeMillis` (adjusting for minor client clock skew if desired).
 3. **Preserve `ringtoneUri` transparently:** Because ringtone URIs are Android `content://` references local to the Plinth device, the API does not accept raw `ringtoneUri` writes; show a read-only indicator if `ringtoneUri` is `""` (Silent) or a custom URI, or `"Default alarm sound"` when `null`.
 4. **Handle reachability gracefully:** If the Plinth device is asleep/off-network or its IP changed via DHCP, fall back to re-resolving `_plinth-alarm._tcp.` via `NsdManager` before showing a connection error and manual `host:port` prompt.
+
+### Android Companion Client for Media Sync
+1. **Use `MediaSessionManager` + `NotificationListenerService`:**
+   - Observe active sessions via `mediaSessionManager.addOnActiveSessionsChangedListener(...)` (never pick your own fake session; select the active playing session or top controller).
+   - Register `MediaController.Callback` (`onMetadataChanged`, `onPlaybackStateChanged`, `onSessionDestroyed`) so reports are **100% event-driven**.
+2. **Avoid spamming `POST /api/v1/media` with artwork:**
+   - Track a hash/key of `(title, artist, album, artworkBitmapGenId)` on the client. Send `artworkBase64` (downscaled `<= 320px` JPEG) only when the track or cover changes; send `PATCH /api/v1/media` with `isPlaying`, `positionMillis`, and `playbackSpeed` on play/pause/seek/buffering completion!
+   - When computing `positionMillis` from Android `PlaybackState`, adjust for `SystemClock.elapsedRealtime() - playbackState.lastPositionUpdateTime` right before sending `POST`/`PATCH` if the `PlaybackState` timestamp is slightly older than `now`:
+     ```kotlin
+     val exactPos = if (pbState.state == PlaybackState.STATE_PLAYING) {
+         pbState.position + ((SystemClock.elapsedRealtime() - pbState.lastPositionUpdateTime) * pbState.playbackSpeed).toLong()
+     } else {
+         pbState.position
+     }.coerceAtLeast(0L)
+     ```
+   - Send `DELETE /api/v1/media` (or `POST` with `{"state":"stopped"}`) when `onSessionDestroyed()` fires or the last media controller disappears.
+3. **Run one quiet long-poll loop while connected:**
+   - Start with `afterSeq = 0` (or read `GET /api/v1/media/commands` once with `waitMs=0` on connect to grab `latestSeq` and ignore stale commands from earlier sessions!).
+   - Loop `GET /api/v1/media/commands?afterSeq=$seq&waitMs=25000`:
+     - On `commands.isNotEmpty()`: execute each command (`transportControls.play()`, `.pause()`, `.skipToPrevious()`, `.skipToNext()`, `.seekTo(pos)`) and update `seq = resp.latestSeq`.
+     - Notice `MediaController.Callback` will immediately fire back to report the real new `PlaybackState` / metadata to Plinth cleanly!
+     - On HTTP/socket error, apply exponential backoff (`1s -> 2s -> 5s -> 15s`) and re-resolve mDNS if needed.

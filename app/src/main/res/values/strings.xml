@@ -20,6 +20,20 @@
     <string name="clock_blackout_hint">Double-tap to exit blackout</string>
     <string name="clock_brightness_pct">%1$d%%</string>
 
+    <!-- Media Controls -->
+    <string name="media_status_playing">Now playing</string>
+    <string name="media_status_paused">Paused</string>
+    <string name="media_status_waiting">Waiting for client</string>
+    <string name="media_empty_title">No active playback</string>
+    <string name="media_empty_subtitle">Report playback from a connected client on LAN to control tracks here</string>
+    <string name="media_prev">Previous track</string>
+    <string name="media_play_pause">Play or pause</string>
+    <string name="media_next">Next track</string>
+    <string name="media_expand">Open full media controls</string>
+    <string name="media_dismiss">Hide clock media controller</string>
+    <string name="media_clear">Clear playback</string>
+    <string name="media_time_unknown">--:--</string>
+
     <!-- Alarms -->
     <string name="alarms_empty">No alarms scheduled</string>
     <string name="alarms_add">Add alarm</string>

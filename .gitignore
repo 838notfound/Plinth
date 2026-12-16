@@ -24,6 +24,7 @@ captures/
 # Keystores & secrets
 *.jks
 *.keystore
+keystore.properties
 
 # Profiling & logs
 *.hprof

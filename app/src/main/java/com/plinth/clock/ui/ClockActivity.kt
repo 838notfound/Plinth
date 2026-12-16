@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +25,7 @@ import android.view.WindowManager
 import android.widget.SeekBar
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.plinth.clock.R
@@ -41,6 +44,11 @@ import com.plinth.clock.calendar.GoogleSyncClient
 import com.plinth.clock.databinding.ActivityClockBinding
 import com.plinth.clock.databinding.PageCalendarBinding
 import com.plinth.clock.databinding.PageClockBinding
+import com.plinth.clock.databinding.PageMediaBinding
+import com.plinth.clock.media.MediaAction
+import com.plinth.clock.media.MediaPlaybackState
+import com.plinth.clock.media.MediaPlaybackStore
+import com.plinth.clock.media.MediaTimeFormatter
 import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
@@ -48,6 +56,7 @@ import com.plinth.clock.server.AlarmWebServerService
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 
 class ClockActivity : AppCompatActivity() {
 
@@ -60,7 +69,9 @@ class ClockActivity : AppCompatActivity() {
     private lateinit var binding: ActivityClockBinding
     private lateinit var clockPageBinding: PageClockBinding
     private lateinit var calendarPageBinding: PageCalendarBinding
+    private lateinit var mediaPageBinding: PageMediaBinding
     private lateinit var calendarController: CalendarPageController
+    private lateinit var mediaController: MediaPageController
     private lateinit var proximityWakeManager: ProximityWakeManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -76,6 +87,10 @@ class ClockActivity : AppCompatActivity() {
     private var lastWindowBrightnessChangeMs = 0L
     private var lastBatteryIntent: Intent? = null
     private var lastCalendarSnapshot = CalendarCacheSnapshot(emptyList(), emptyList(), 0L, "")
+    private var clockMediaDismissed = false
+    private var lastObservedMediaTrackKey = ""
+    private var lastObservedMediaPlaying = false
+    private var isPausedCollapsePending = false
 
     private val timeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -104,6 +119,12 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
+    private val mediaChangedReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            refreshMediaUi(resetDismiss = true)
+        }
+    }
+
     private val tickRunnable = object : Runnable {
         override fun run() {
             updateClockAndDate()
@@ -112,6 +133,34 @@ class ClockActivity : AppCompatActivity() {
             maybeApplyBurnInShift()
             evaluateAmbientSchedule()
             scheduleNextTick()
+        }
+    }
+
+    private val mediaProgressRunnable = object : Runnable {
+        override fun run() {
+            val state = MediaPlaybackStore.getState()
+            if (!isActivityResumed ||
+                displayState == DisplayState.AMBIENT_BLACKOUT ||
+                !state.active ||
+                !state.isPlaying
+            ) {
+                return
+            }
+            val nowRt = MediaPlaybackStore.currentRealtimeMs()
+            mediaController.updateProgressOnly(state, nowRt)
+            if (clockPageBinding.panelClockMedia.visibility == View.VISIBLE) {
+                renderClockMediaTimeOnly(state, nowRt)
+            }
+            scheduleNextMediaProgressTick(state.computePositionMillis(nowRt))
+        }
+    }
+
+    private val collapsePausedClockMediaRunnable = Runnable {
+        isPausedCollapsePending = false
+        val state = MediaPlaybackStore.getState()
+        if (state.active && !state.isPlaying) {
+            clockMediaDismissed = true
+            refreshMediaUi(resetDismiss = false)
         }
     }
 
@@ -159,6 +208,7 @@ class ClockActivity : AppCompatActivity() {
 
         clockPageBinding = PageClockBinding.inflate(layoutInflater)
         calendarPageBinding = PageCalendarBinding.inflate(layoutInflater)
+        mediaPageBinding = PageMediaBinding.inflate(layoutInflater)
 
         calendarController = CalendarPageController(
             context = this,
@@ -173,6 +223,17 @@ class ClockActivity : AppCompatActivity() {
             }
         )
         calendarController.restoreState(savedInstanceState)
+
+        mediaController = MediaPageController(
+            context = this,
+            binding = mediaPageBinding,
+            onAction = { action, seekPos ->
+                dispatchMediaControl(action, seekPos)
+            },
+            onClear = {
+                clearActiveMediaSession()
+            }
+        )
 
         setupViewPager(initialPage)
 
@@ -192,6 +253,7 @@ class ClockActivity : AppCompatActivity() {
         applyAccentStyling()
         updateBrightnessUiAndWindow()
         updateTodayEventDisplay()
+        refreshMediaUi(resetDismiss = false)
 
         onBackPressedDispatcher.addCallback(
             this,
@@ -239,14 +301,18 @@ class ClockActivity : AppCompatActivity() {
 
         val calFilter = IntentFilter(GoogleSyncClient.ACTION_CALENDAR_UPDATED)
         val alarmsFilter = IntentFilter(AlarmWebServer.ACTION_ALARMS_CHANGED)
+        val mediaFilter = IntentFilter(MediaPlaybackStore.ACTION_MEDIA_CHANGED)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(calendarUpdateReceiver, calFilter, Context.RECEIVER_NOT_EXPORTED)
             registerReceiver(alarmsChangedReceiver, alarmsFilter, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(mediaChangedReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(calendarUpdateReceiver, calFilter)
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(alarmsChangedReceiver, alarmsFilter)
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(mediaChangedReceiver, mediaFilter)
         }
     }
 
@@ -264,6 +330,7 @@ class ClockActivity : AppCompatActivity() {
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
         updateBrightnessUiAndWindow()
+        refreshMediaUi(resetDismiss = false)
         calendarController.loadCacheAsync(andSyncIfStale = true)
         evaluateAmbientSchedule()
         scheduleNextTick()
@@ -273,6 +340,9 @@ class ClockActivity : AppCompatActivity() {
         isActivityResumed = false
         super.onPause()
         mainHandler.removeCallbacks(tickRunnable)
+        mainHandler.removeCallbacks(mediaProgressRunnable)
+        mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
+        isPausedCollapsePending = false
         mainHandler.removeCallbacks(hideControlsRunnable)
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         mainHandler.removeCallbacks(proximityReBlackoutRunnable)
@@ -310,6 +380,10 @@ class ClockActivity : AppCompatActivity() {
             unregisterReceiver(alarmsChangedReceiver)
         } catch (_: IllegalArgumentException) {
         }
+        try {
+            unregisterReceiver(mediaChangedReceiver)
+        } catch (_: IllegalArgumentException) {
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -319,6 +393,7 @@ class ClockActivity : AppCompatActivity() {
             if (displayState != DisplayState.AMBIENT_BLACKOUT) {
                 updateClockAndDate()
                 updateTodayEventDisplay()
+                refreshMediaUi(resetDismiss = false)
                 scheduleNextTick()
             }
         }
@@ -335,7 +410,7 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private fun applyOrientationForPage(page: Int) {
-        val target = if (page == 1) {
+        val target = if (page == PAGE_CALENDAR) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -347,15 +422,15 @@ class ClockActivity : AppCompatActivity() {
 
     private fun setupViewPager(initialPage: Int) {
         binding.clockViewPager.adapter = ClockPagerAdapter(
-            listOf(clockPageBinding.root, calendarPageBinding.root)
+            listOf(clockPageBinding.root, calendarPageBinding.root, mediaPageBinding.root)
         )
-        binding.clockViewPager.offscreenPageLimit = 1
-        if (initialPage != 0) {
+        binding.clockViewPager.offscreenPageLimit = 2
+        if (initialPage != PAGE_CLOCK) {
             binding.clockViewPager.setCurrentItem(initialPage, false)
         }
         binding.clockViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                if (position == 1 && controlsVisible) {
+                if (position != PAGE_CLOCK && controlsVisible) {
                     setControlsVisible(false)
                 }
             }
@@ -369,10 +444,13 @@ class ClockActivity : AppCompatActivity() {
                 if (calendarPageBinding.root.layerType != targetLayer) {
                     calendarPageBinding.root.setLayerType(targetLayer, null)
                 }
+                if (mediaPageBinding.root.layerType != targetLayer) {
+                    mediaPageBinding.root.setLayerType(targetLayer, null)
+                }
                 if (state == ViewPager2.SCROLL_STATE_IDLE) {
                     val page = binding.clockViewPager.currentItem
                     applyOrientationForPage(page)
-                    if (page == 1) {
+                    if (page == PAGE_CALENDAR) {
                         calendarController.syncIfStale()
                     }
                 }
@@ -388,6 +466,24 @@ class ClockActivity : AppCompatActivity() {
                     scheduleProximityReBlackout()
                 }
             }
+        }
+
+        clockPageBinding.btnClockMediaPrev.setOnClickListener {
+            dispatchMediaControl(MediaAction.PREVIOUS, null)
+        }
+        clockPageBinding.btnClockMediaPlayPause.setOnClickListener {
+            dispatchMediaControl(MediaAction.TOGGLE, null)
+        }
+        clockPageBinding.btnClockMediaNext.setOnClickListener {
+            dispatchMediaControl(MediaAction.NEXT, null)
+        }
+        clockPageBinding.btnClockMediaExpand.setOnClickListener {
+            setControlsVisible(false)
+            binding.clockViewPager.setCurrentItem(PAGE_MEDIA, true)
+        }
+        clockPageBinding.btnClockMediaDismiss.setOnClickListener {
+            clockMediaDismissed = true
+            refreshMediaUi(resetDismiss = false)
         }
 
         binding.controlsOverlay.setOnClickListener {
@@ -492,10 +588,11 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(proximityReBlackoutRunnable)
         mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
+        mainHandler.removeCallbacks(mediaProgressRunnable)
 
         setControlsVisible(false)
-        binding.clockViewPager.setCurrentItem(0, false)
-        applyOrientationForPage(0)
+        binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
+        applyOrientationForPage(PAGE_CLOCK)
         binding.clockViewPager.isUserInputEnabled = false
         binding.blackoutOverlay.visibility = View.VISIBLE
         binding.textBlackoutHint.visibility = View.GONE
@@ -532,8 +629,8 @@ class ClockActivity : AppCompatActivity() {
         proximityWakeManager.stopListening()
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
 
-        binding.clockViewPager.setCurrentItem(0, false)
-        applyOrientationForPage(0)
+        binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
+        applyOrientationForPage(PAGE_CLOCK)
         binding.clockViewPager.isUserInputEnabled = true
         binding.blackoutOverlay.visibility = View.GONE
         binding.textBlackoutHint.visibility = View.GONE
@@ -556,6 +653,7 @@ class ClockActivity : AppCompatActivity() {
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
+        refreshMediaUi(resetDismiss = false)
         scheduleNextTick()
         scheduleProximityReBlackout()
     }
@@ -590,6 +688,7 @@ class ClockActivity : AppCompatActivity() {
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
+        refreshMediaUi(resetDismiss = false)
         scheduleNextTick()
     }
 
@@ -634,9 +733,11 @@ class ClockActivity : AppCompatActivity() {
         clockPageBinding.textDayOfWeek.setTextColor(accentColor)
         clockPageBinding.textClockAmpm.setTextColor(accentColor)
         calendarController.applyAccent(accentColor)
+        mediaController.applyAccent(accentColor)
         updateBatteryUi(lastBatteryIntent)
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
+        refreshMediaUi(resetDismiss = false)
     }
 
     private fun updateBrightnessUiAndWindow() {
@@ -821,6 +922,137 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
+    private fun dispatchMediaControl(action: MediaAction, seekPosMillis: Long?) {
+        val (updated, _) = MediaPlaybackStore.dispatchControlAction(action, seekPosMillis)
+        if (updated.active && updated.isPlaying) {
+            clockMediaDismissed = false
+        }
+        refreshMediaUi(resetDismiss = false)
+    }
+
+    private fun clearActiveMediaSession() {
+        MediaPlaybackStore.clearSession()
+        clockMediaDismissed = false
+        refreshMediaUi(resetDismiss = false)
+    }
+
+    private fun refreshMediaUi(resetDismiss: Boolean) {
+        val state = MediaPlaybackStore.getState()
+        val trackKey = "${state.title}|${state.artist}|${state.album}"
+        if (resetDismiss) {
+            val startedPlaying = state.active && state.isPlaying && !lastObservedMediaPlaying
+            val trackChangedWhileActive = state.active && trackKey != lastObservedMediaTrackKey
+            if (!state.active || startedPlaying || trackChangedWhileActive) {
+                clockMediaDismissed = false
+            }
+        }
+        lastObservedMediaTrackKey = trackKey
+        lastObservedMediaPlaying = state.active && state.isPlaying
+
+        val nowRt = MediaPlaybackStore.currentRealtimeMs()
+        mediaController.render(state, nowRt)
+
+        val showClockMedia = state.active && !clockMediaDismissed
+        applyClockSplit(showClockMedia)
+        if (showClockMedia) {
+            renderClockMediaPanel(state, nowRt)
+            if (state.isPlaying) {
+                mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
+                isPausedCollapsePending = false
+            } else if (!isPausedCollapsePending) {
+                isPausedCollapsePending = true
+                mainHandler.postDelayed(collapsePausedClockMediaRunnable, PAUSED_COLLAPSE_DELAY_MS)
+            }
+        } else {
+            mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
+            isPausedCollapsePending = false
+        }
+
+        if (isActivityResumed && displayState != DisplayState.AMBIENT_BLACKOUT && state.active && state.isPlaying) {
+            scheduleNextMediaProgressTick(state.computePositionMillis(nowRt))
+        } else {
+            mainHandler.removeCallbacks(mediaProgressRunnable)
+        }
+    }
+
+    private fun applyClockSplit(showMedia: Boolean) {
+        val targetPercent = if (showMedia) 0.50f else 0.62f
+        val lp = clockPageBinding.zoneGuideline.layoutParams as? ConstraintLayout.LayoutParams
+        if (lp != null && abs(lp.guidePercent - targetPercent) > 0.001f) {
+            lp.guidePercent = targetPercent
+            clockPageBinding.zoneGuideline.layoutParams = lp
+        }
+
+        if (showMedia) {
+            clockPageBinding.panelIdleInfo.animate().cancel()
+            clockPageBinding.panelIdleInfo.visibility = View.GONE
+            if (clockPageBinding.panelClockMedia.visibility != View.VISIBLE) {
+                clockPageBinding.panelClockMedia.animate().cancel()
+                clockPageBinding.panelClockMedia.alpha = 0f
+                clockPageBinding.panelClockMedia.visibility = View.VISIBLE
+                clockPageBinding.panelClockMedia.animate().alpha(1f).setDuration(160L).start()
+            }
+        } else {
+            clockPageBinding.panelClockMedia.animate().cancel()
+            clockPageBinding.panelClockMedia.visibility = View.GONE
+            if (clockPageBinding.panelIdleInfo.visibility != View.VISIBLE) {
+                clockPageBinding.panelIdleInfo.animate().cancel()
+                clockPageBinding.panelIdleInfo.alpha = 0f
+                clockPageBinding.panelIdleInfo.visibility = View.VISIBLE
+                clockPageBinding.panelIdleInfo.animate().alpha(1f).setDuration(160L).start()
+            }
+        }
+    }
+
+    private fun renderClockMediaPanel(state: MediaPlaybackState, nowRt: Long) {
+        val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
+        val mutedColor = ContextCompat.getColor(this, R.color.plinth_text_muted)
+
+        if (state.isPlaying) {
+            clockPageBinding.iconClockMediaStatus.setColorFilter(accentColor)
+            clockPageBinding.textClockMediaStatus.setTextColor(accentColor)
+            clockPageBinding.textClockMediaStatus.setText(R.string.media_status_playing)
+            clockPageBinding.btnClockMediaPlayPause.setImageResource(R.drawable.ic_pause)
+        } else {
+            clockPageBinding.iconClockMediaStatus.setColorFilter(mutedColor)
+            clockPageBinding.textClockMediaStatus.setTextColor(mutedColor)
+            clockPageBinding.textClockMediaStatus.setText(R.string.media_status_paused)
+            clockPageBinding.btnClockMediaPlayPause.setImageResource(R.drawable.ic_play_arrow)
+        }
+
+        clockPageBinding.btnClockMediaPlayPause.imageTintList = ColorStateList.valueOf(accentColor)
+        val strokePx = (1 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val frame = clockPageBinding.btnClockMediaPlayPause.background.mutate() as? GradientDrawable
+        frame?.setStroke(strokePx, accentColor)
+
+        clockPageBinding.textClockMediaTitle.text =
+            state.title.ifBlank { getString(R.string.media_empty_title) }
+        clockPageBinding.textClockMediaArtist.text = state.artist
+        clockPageBinding.textClockMediaArtist.visibility =
+            if (state.artist.isBlank()) View.GONE else View.VISIBLE
+
+        renderClockMediaTimeOnly(state, nowRt)
+    }
+
+    private fun renderClockMediaTimeOnly(state: MediaPlaybackState, nowRt: Long) {
+        if (!state.active) return
+        val elapsed = MediaTimeFormatter.formatDurationMillis(state.computePositionMillis(nowRt))
+        clockPageBinding.textClockMediaTime.text = if (state.durationMillis > 0L) {
+            "$elapsed / ${MediaTimeFormatter.formatDurationMillis(state.durationMillis)}"
+        } else {
+            elapsed
+        }
+    }
+
+    private fun scheduleNextMediaProgressTick(currentPosMs: Long) {
+        mainHandler.removeCallbacks(mediaProgressRunnable)
+        if (!isActivityResumed || displayState == DisplayState.AMBIENT_BLACKOUT) return
+        val state = MediaPlaybackStore.getState()
+        if (!state.active || !state.isPlaying) return
+        val toNextSecond = (1000L - (currentPosMs % 1000L)).coerceIn(200L, 1000L)
+        mainHandler.postDelayed(mediaProgressRunnable, toNextSecond)
+    }
+
     private fun scheduleNextTick() {
         mainHandler.removeCallbacks(tickRunnable)
         if (!isActivityResumed) return
@@ -842,6 +1074,7 @@ class ClockActivity : AppCompatActivity() {
             ) {
                 clockPageBinding.clockContentContainer.animate().translationX(0f).translationY(0f).setDuration(300L).start()
                 calendarPageBinding.calendarContentContainer.animate().translationX(0f).translationY(0f).setDuration(300L).start()
+                mediaPageBinding.mediaContentContainer.animate().translationX(0f).translationY(0f).setDuration(300L).start()
             }
             return
         }
@@ -861,6 +1094,7 @@ class ClockActivity : AppCompatActivity() {
         val ty = pattern.second * maxShiftPx
         clockPageBinding.clockContentContainer.animate().translationX(tx).translationY(ty).setDuration(600L).start()
         calendarPageBinding.calendarContentContainer.animate().translationX(tx).translationY(ty).setDuration(600L).start()
+        mediaPageBinding.mediaContentContainer.animate().translationX(tx).translationY(ty).setDuration(600L).start()
     }
 
     private fun applyImmersiveMode() {
@@ -885,10 +1119,14 @@ class ClockActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val PAGE_CLOCK = 0
+        private const val PAGE_CALENDAR = 1
+        private const val PAGE_MEDIA = 2
         private const val STATE_CURRENT_PAGE = "state_current_page"
         private const val CONTROLS_AUTO_HIDE_MS = 4000L
         private const val BLACKOUT_HINT_DURATION_MS = 1800L
         private const val BURN_IN_INTERVAL_MS = 60_000L
+        private const val PAUSED_COLLAPSE_DELAY_MS = 180_000L
         private const val QUICK_DIM_PERCENT = 8
 
         private val BURN_IN_OFFSETS = arrayOf(

@@ -2,8 +2,12 @@ package com.plinth.clock.server
 
 import android.content.Context
 import android.content.Intent
+import android.util.Base64
 import com.plinth.clock.alarm.AlarmRepository
 import com.plinth.clock.alarm.AlarmScheduler
+import com.plinth.clock.media.MediaAction
+import com.plinth.clock.media.MediaApiCodec
+import com.plinth.clock.media.MediaPlaybackStore
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -16,6 +20,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URLDecoder
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.Executors
@@ -24,7 +29,8 @@ data class HttpRequest(
     val method: String,
     val path: String,
     val headers: Map<String, String>,
-    val body: String
+    val body: String,
+    val query: String = ""
 )
 
 data class HttpResponse(
@@ -42,7 +48,7 @@ class AlarmWebServer(
     private val appContext = context.applicationContext
     private val repository = AlarmRepository(appContext)
     private val acceptExecutor = Executors.newSingleThreadExecutor()
-    private val workerExecutor = Executors.newFixedThreadPool(8)
+    private val workerExecutor = Executors.newCachedThreadPool()
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -59,6 +65,7 @@ class AlarmWebServer(
     fun start(preferredPort: Int): Int {
         if (running && serverSocket != null) return boundPort
 
+        MediaPlaybackStore.resetWaitAbort()
         val socket = bindPreferredOrFreePort(preferredPort)
         serverSocket = socket
         boundPort = socket.localPort
@@ -80,6 +87,7 @@ class AlarmWebServer(
     fun stop() {
         running = false
         boundPort = 0
+        MediaPlaybackStore.wakeAllWaiters()
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -120,6 +128,7 @@ class AlarmWebServer(
         val method = requestParts[0].trim().uppercase(Locale.US)
         val rawTarget = requestParts[1].trim()
         val path = rawTarget.substringBefore('?')
+        val query = rawTarget.substringAfter('?', "")
 
         val headers = HashMap<String, String>(headerBlock.size)
         for (i in 1 until headerBlock.size) {
@@ -145,7 +154,7 @@ class AlarmWebServer(
         } else {
             ""
         }
-        return HttpRequest(method = method, path = path, headers = headers, body = body)
+        return HttpRequest(method = method, path = path, headers = headers, body = body, query = query)
     }
 
     private fun readHeaderLines(input: BufferedInputStream): List<String>? {
@@ -228,8 +237,63 @@ class AlarmWebServer(
                 } else {
                     put("nextAlarm", JSONObject.NULL)
                 }
+                val media = MediaPlaybackStore.getState()
+                put(
+                    "media",
+                    JSONObject().apply {
+                        put("active", media.active)
+                        put("isPlaying", media.active && media.isPlaying)
+                        put("title", media.title)
+                        put("artist", media.artist)
+                    }
+                )
             }
             return jsonOk(200, "OK", json)
+        }
+
+        if (req.path == "/api/v1/media") {
+            return when (req.method) {
+                "GET" -> {
+                    val params = parseQueryParams(req.query)
+                    val includeArt = params["includeArtwork"] == "1" || params["includeArtwork"] == "true"
+                    val state = MediaPlaybackStore.getState()
+                    val json = MediaApiCodec.mediaStateToJson(
+                        state = state,
+                        nowRealtimeMs = MediaPlaybackStore.currentRealtimeMs(),
+                        includeArtworkBase64 = includeArt,
+                        base64Encoder = { bytes -> Base64.encodeToString(bytes, Base64.NO_WRAP) }
+                    )
+                    jsonOk(200, "OK", json)
+                }
+                "POST", "PUT" -> handleMediaUpdate(req.body, isPatch = false)
+                "PATCH" -> handleMediaUpdate(req.body, isPatch = true)
+                "DELETE" -> {
+                    val cleared = MediaPlaybackStore.clearSession()
+                    notifyMediaChanged()
+                    jsonOk(
+                        200,
+                        "OK",
+                        MediaApiCodec.mediaStateToJson(cleared, MediaPlaybackStore.currentRealtimeMs())
+                    )
+                }
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+        }
+
+        if (req.path == "/api/v1/media/commands") {
+            return if (req.method == "GET") {
+                handleGetMediaCommands(req.query)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET for /api/v1/media/commands")
+            }
+        }
+
+        if (req.path == "/api/v1/media/command") {
+            return if (req.method == "POST") {
+                handlePostMediaCommand(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST for /api/v1/media/command")
+            }
         }
 
         if (req.path == "/api/v1/alarms") {
@@ -335,8 +399,79 @@ class AlarmWebServer(
         return jsonOk(200, "OK", JSONObject().apply { put("deletedId", alarmId) })
     }
 
+    private fun handleMediaUpdate(body: String, isPatch: Boolean): HttpResponse {
+        val parsed = MediaApiCodec.parseMediaUpdate(
+            rawBody = body,
+            isPatch = isPatch,
+            base64Decoder = { clean -> Base64.decode(clean, Base64.DEFAULT) }
+        ).getOrElse {
+            return jsonError(400, "Bad Request", "validation_error", it.message ?: "Invalid media payload")
+        }
+        val updated = MediaPlaybackStore.updateFromClient(parsed)
+        notifyMediaChanged()
+        return jsonOk(
+            200,
+            "OK",
+            MediaApiCodec.mediaStateToJson(updated, MediaPlaybackStore.currentRealtimeMs())
+        )
+    }
+
+    private fun handleGetMediaCommands(query: String): HttpResponse {
+        val params = parseQueryParams(query)
+        val afterSeq = params["afterSeq"]?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        val waitMs = params["waitMs"]?.toLongOrNull() ?: 0L
+        val commands = MediaPlaybackStore.waitForCommands(afterSeq = afterSeq, waitMs = waitMs)
+        val payload = MediaApiCodec.commandsToJson(commands, MediaPlaybackStore.getLatestCommandSeq())
+        return jsonOk(200, "OK", payload)
+    }
+
+    private fun handlePostMediaCommand(body: String): HttpResponse {
+        val (wireAction, seekPos) = MediaApiCodec.parseMediaCommand(body).getOrElse {
+            return jsonError(400, "Bad Request", "validation_error", it.message ?: "Invalid command")
+        }
+        val action = MediaAction.fromWireName(wireAction)
+            ?: return jsonError(400, "Bad Request", "validation_error", "Unsupported action")
+        val (updatedState, cmd) = MediaPlaybackStore.dispatchControlAction(action, seekPos)
+        notifyMediaChanged()
+        val payload = JSONObject().apply {
+            put(
+                "command",
+                JSONObject().apply {
+                    put("seq", cmd.seq)
+                    put("action", cmd.action)
+                    put("positionMillis", cmd.positionMillis ?: JSONObject.NULL)
+                    put("createdAtMillis", cmd.createdAtMillis)
+                }
+            )
+            put("media", MediaApiCodec.mediaStateToJson(updatedState, MediaPlaybackStore.currentRealtimeMs()))
+        }
+        return jsonOk(200, "OK", payload)
+    }
+
+    private fun parseQueryParams(query: String): Map<String, String> {
+        if (query.isBlank()) return emptyMap()
+        val map = HashMap<String, String>()
+        for (pair in query.split('&')) {
+            if (pair.isEmpty()) continue
+            val eq = pair.indexOf('=')
+            val rawKey = if (eq >= 0) pair.substring(0, eq) else pair
+            val rawVal = if (eq >= 0) pair.substring(eq + 1) else ""
+            try {
+                val k = URLDecoder.decode(rawKey, "UTF-8")
+                val v = URLDecoder.decode(rawVal, "UTF-8")
+                if (k.isNotEmpty()) map[k] = v
+            } catch (_: Exception) {
+            }
+        }
+        return map
+    }
+
     private fun notifyAlarmsChanged() {
         appContext.sendBroadcast(Intent(ACTION_ALARMS_CHANGED).setPackage(appContext.packageName))
+    }
+
+    private fun notifyMediaChanged() {
+        appContext.sendBroadcast(Intent(MediaPlaybackStore.ACTION_MEDIA_CHANGED).setPackage(appContext.packageName))
     }
 
     private fun jsonOk(code: Int, statusText: String, payload: JSONObject): HttpResponse =
@@ -386,7 +521,7 @@ class AlarmWebServer(
     companion object {
         const val ACTION_ALARMS_CHANGED = "com.plinth.clock.action.ALARMS_CHANGED"
         private const val MAX_HEADER_BYTES = 16 * 1024
-        private const val MAX_BODY_BYTES = 64 * 1024
+        private const val MAX_BODY_BYTES = 512 * 1024
 
         fun getLanIpv4Addresses(): List<String> {
             val result = ArrayList<String>()
