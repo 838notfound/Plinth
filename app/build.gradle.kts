@@ -30,15 +30,24 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
+        val envKeystoreFile = System.getenv("KEYSTORE_FILE")
+        val hasEnvSigning = !envKeystoreFile.isNullOrBlank()
+        if (hasEnvSigning || keystorePropertiesFile.exists()) {
             create("release") {
-                val storeFilePath = keystoreProperties.getProperty("storeFile")
-                if (!storeFilePath.isNullOrBlank()) {
-                    storeFile = rootProject.file(storeFilePath)
+                if (hasEnvSigning) {
+                    storeFile = file(envKeystoreFile)
+                    storePassword = System.getenv("KEYSTORE_PASSWORD")
+                    keyAlias = System.getenv("KEY_ALIAS")
+                    keyPassword = System.getenv("KEY_PASSWORD")
+                } else {
+                    val storeFilePath = keystoreProperties.getProperty("storeFile")
+                    if (!storeFilePath.isNullOrBlank()) {
+                        storeFile = rootProject.file(storeFilePath)
+                    }
+                    storePassword = keystoreProperties.getProperty("storePassword")
+                    keyAlias = keystoreProperties.getProperty("keyAlias")
+                    keyPassword = keystoreProperties.getProperty("keyPassword")
                 }
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
             }
         }
     }
