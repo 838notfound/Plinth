@@ -4,6 +4,7 @@ import android.content.Context
 import com.plinth.clock.alarm.AlarmItem
 import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.ambient.BacklightController
+import com.plinth.clock.prefs.ClockFontOption
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,6 +14,8 @@ data class PlinthSettingsSnapshot(
     val use24Hour: Boolean,
     val showSeconds: Boolean,
     val accentColor: String,
+    val clockFont: String,
+    val applyFontToDate: Boolean,
     val burnInShift: Boolean,
     val deskBrightness: Int,
     val lookahead: String,
@@ -57,6 +60,7 @@ object SettingsApiCodec {
     const val ACTION_SETTINGS_CHANGED = "com.plinth.clock.action.SETTINGS_CHANGED"
 
     private val VALID_ACCENTS = setOf("teal", "amber", "blue_grey", "red")
+    private val VALID_CLOCK_FONTS = ClockFontOption.values().map { it.key }.toSet()
     private val VALID_LOOKAHEADS = setOf("7", "14", "30", "60", "month_end")
     private val VALID_SYNC_INTERVALS = setOf(0, 30, 60, 180)
     private val VALID_SNOOZE_MINUTES = setOf(5, 9, 10, 15, 20, 30)
@@ -73,6 +77,8 @@ object SettingsApiCodec {
                     put("use24Hour", s.use24Hour)
                     put("showSeconds", s.showSeconds)
                     put("accentColor", s.accentColor)
+                    put("clockFont", s.clockFont)
+                    put("applyFontToDate", s.applyFontToDate)
                     put("burnInShift", s.burnInShift)
                     put("deskBrightness", s.deskBrightness)
                 }
@@ -165,6 +171,20 @@ object SettingsApiCodec {
         } else {
             current.accentColor
         }
+        val clockFont = if (clockObj != null && clockObj.has("clockFont")) {
+            val raw = clockObj.optString("clockFont", "").trim().lowercase(Locale.US)
+            if (raw !in VALID_CLOCK_FONTS) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "'clock.clockFont' must be default, barlow_condensed, roboto_mono, rubik, roboto_slab, space_grotesk, or inter"
+                    )
+                )
+            }
+            raw
+        } else {
+            current.clockFont
+        }
+        val applyFontToDate = clockObj?.optBooleanOrNull("applyFontToDate") ?: current.applyFontToDate
         val burnInShift = clockObj?.optBooleanOrNull("burnInShift") ?: current.burnInShift
         val deskBrightness = if (clockObj != null && clockObj.has("deskBrightness")) {
             val v = clockObj.optInt("deskBrightness", -1)
@@ -294,6 +314,8 @@ object SettingsApiCodec {
             use24Hour = use24Hour,
             showSeconds = showSeconds,
             accentColor = accentColor,
+            clockFont = clockFont,
+            applyFontToDate = applyFontToDate,
             burnInShift = burnInShift,
             deskBrightness = deskBrightness,
             lookahead = lookahead,
@@ -347,6 +369,8 @@ object SettingsApiCodec {
             use24Hour = PlinthPrefs.use24Hour(context),
             showSeconds = PlinthPrefs.showSeconds(context),
             accentColor = PlinthPrefs.getAccentOption(context).key,
+            clockFont = PlinthPrefs.getClockFontOption(context).key,
+            applyFontToDate = PlinthPrefs.applyClockFontToDate(context),
             burnInShift = PlinthPrefs.isBurnInShiftEnabled(context),
             deskBrightness = PlinthPrefs.getDeskBrightness(context),
             lookahead = PlinthPrefs.getCalendarLookaheadOption(context),
@@ -382,6 +406,8 @@ object SettingsApiCodec {
         PlinthPrefs.setUse24Hour(context, s.use24Hour)
         PlinthPrefs.setShowSeconds(context, s.showSeconds)
         PlinthPrefs.setAccentOption(context, s.accentColor)
+        PlinthPrefs.setClockFontOption(context, s.clockFont)
+        PlinthPrefs.setApplyClockFontToDate(context, s.applyFontToDate)
         PlinthPrefs.setBurnInShiftEnabled(context, s.burnInShift)
         PlinthPrefs.setDeskBrightness(context, s.deskBrightness)
 

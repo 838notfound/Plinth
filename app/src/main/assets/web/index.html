@@ -556,9 +556,25 @@
           </select>
         </div>
         <div class="form-row">
-          <label for="set-brightness">Desk display brightness: <span id="set-brightness-val">50</span>%</label>
-          <input id="set-brightness" type="range" min="1" max="100" oninput="document.getElementById('set-brightness-val').textContent=this.value">
+          <label for="set-clock-font">Clock font</label>
+          <select id="set-clock-font">
+            <option value="default">Roboto (Default)</option>
+            <option value="barlow_condensed">Barlow Condensed</option>
+            <option value="roboto_mono">Roboto Mono</option>
+            <option value="rubik">Rubik</option>
+            <option value="roboto_slab">Roboto Slab</option>
+            <option value="space_grotesk">Space Grotesk</option>
+            <option value="inter">Inter</option>
+          </select>
         </div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Apply clock font to day &amp; date</div><div class="setting-desc">Also use the selected clock font for day of week and date</div></div>
+        <label class="switch"><input id="set-font-date" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="form-row" style="margin-top:12px;">
+        <label for="set-brightness">Desk display brightness: <span id="set-brightness-val">50</span>%</label>
+        <input id="set-brightness" type="range" min="1" max="100" oninput="document.getElementById('set-brightness-val').textContent=this.value">
       </div>
     </div>
 
@@ -1201,6 +1217,8 @@ function applySettingsToForm(s) {
   document.getElementById("set-seconds").checked = !!s.clock.showSeconds;
   document.getElementById("set-burnin").checked = !!s.clock.burnInShift;
   document.getElementById("set-accent").value = s.clock.accentColor;
+  document.getElementById("set-clock-font").value = s.clock.clockFont || "default";
+  document.getElementById("set-font-date").checked = !!s.clock.applyFontToDate;
   document.getElementById("set-brightness").value = s.clock.deskBrightness;
   document.getElementById("set-brightness-val").textContent = s.clock.deskBrightness;
 
@@ -1291,6 +1309,8 @@ async function saveAllSettings() {
       showSeconds: document.getElementById("set-seconds").checked,
       burnInShift: document.getElementById("set-burnin").checked,
       accentColor: document.getElementById("set-accent").value,
+      clockFont: document.getElementById("set-clock-font").value,
+      applyFontToDate: document.getElementById("set-font-date").checked,
       deskBrightness: Number(document.getElementById("set-brightness").value)
     },
     ambient: {

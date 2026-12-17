@@ -1,0 +1,60 @@
+### r/droidappshowcase
+
+**Title:** Plinth – A classic Material Design desk clock for repurposing old Android devices
+
+**Body:**
+I built a new app called **Plinth** to turn spare Android phones and tablets into permanent desk clocks.
+
+It brings back the classic Material 1 look and handles daily alarms, along with a few features made specifically for a stationary setup:
+
+* **Remote control:** Comes with a companion client app called **Finial** and a **WebUI**, so you can manage alarms and settings from your main phone or PC without constantly reaching over to touch the clock.
+* **Proximity wake:** Wave your hand over the sensor to wake the screen.
+* **Backlight off (Root):** Completely shuts off the display backlight on rooted devices when idle.
+
+If you have an old device sitting in a drawer, give it a try and let me know what you think!
+
+[Link to Plinth]
+
+[Link to Finial]
+
+---
+
+### r/SideProject
+
+**Title:** I made Plinth, a Material 1 desk clock app with a companion client and WebUI to give old Android devices a second life
+
+**Body:**
+I had a spare Android device collecting dust and wanted to turn it into a permanent desk clock, so I built **Plinth**.
+
+I went with a classic Material 1 design, added full alarm support, and built in a few quality-of-life features for a device that stays sitting on your table:
+
+* **No need to touch the clock:** Reaching over to mess with a desk clock gets annoying fast, so I also made a companion client (**Finial**) and a **WebUI**. You can change alarms and tweak settings straight from your main phone or computer.
+* **Proximity wake:** Just wave your hand over the screen to wake it up.
+* **Backlight off (Root):** On rooted devices, it turns the display backlight completely off when idle.
+
+It's a brand-new project, so if you have an old Android phone or tablet lying around, feel free to take it for a spin and share any feedback.
+
+[Link to Plinth]
+
+[Link to Finial]
+
+---
+
+### r/fossdroid
+
+**Title:** Plinth – Open-source Material 1 desk clock with root backlight control, companion client, and WebUI
+
+**Body:**
+I recently built **Plinth**, a lightweight desk clock app meant for repurposing old Android devices into dedicated table clocks.
+
+It uses a classic Material 1 interface, supports alarms, and focuses on practical features for a stationary setup:
+
+* **WebUI & companion client:** Comes with a **WebUI** and a separate client app called **Finial**, so you can manage alarms and settings remotely from your PC or daily driver without interacting with the clock itself.
+* **Proximity sensor wake:** Wakes the screen up when you wave your hand over it.
+* **Backlight control (Root):** Completely cuts the display backlight on rooted devices while idle.
+
+*(Note: Make sure Plinth and Finial are publicly open-source under an OSI-approved license before posting here, as r/fossdroid strictly enforces source availability.)*
+
+[GitHub / Release Link]
+
+[Finial Repo Link]

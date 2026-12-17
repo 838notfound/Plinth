@@ -29,6 +29,22 @@
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
 
+        <ListPreference
+            android:defaultValue="default"
+            android:entries="@array/clock_font_entries"
+            android:entryValues="@array/clock_font_values"
+            android:key="pref_clock_font"
+            android:title="@string/pref_title_clock_font"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_clock_font_apply_date"
+            android:summary="@string/pref_summary_clock_font_date"
+            android:title="@string/pref_title_clock_font_date"
+            app:iconSpaceReserved="false" />
+
         <SwitchPreferenceCompat
             android:defaultValue="true"
             android:key="pref_burn_in_shift"

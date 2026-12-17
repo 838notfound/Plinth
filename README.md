@@ -21,6 +21,7 @@ Plinth is a lightweight horizontal desk and bedside alarm clock built specifical
 
 ### 1. Horizontal Desk Clock (Page 0)
 - **Idle Layout (62% / 38% split):** Large tabular time readout on the left (`12h`/`24h`, optional seconds); day of week, date, next scheduled alarm, and today's upcoming calendar summary on the right.
+- **Selectable Clock Typography:** Supports **Roboto (Default)** alongside bundled static **Barlow Condensed**, **Roboto Mono**, **Rubik**, **Roboto Slab**, **Space Grotesk**, and **Inter** fonts strictly scoped to the clock readout, with an optional toggle to apply the font to day of week and date while keeping all other UI elements in system Roboto.
 - **Active Media Layout (50% / 50% split):** Automatically shrinks the clock zone to half width when active LAN media playback is reported and switches the right pane to a compact transport controller (**Previous**, **Play/Pause**, **Next**, track title/artist, elapsed time, **Expand** to Page 2, and **Dismiss**).
 - **Minimal Controls Overlay:** Single tap on the clock toggles auto-hiding top/bottom bars displaying battery/charging state, **Alarms**, **Settings**, display brightness slider with quick-dim toggle, and manual blackout trigger.
 - **Burn-In Protection:** Optional 60-second pixel drift across clock, calendar, and media pages.

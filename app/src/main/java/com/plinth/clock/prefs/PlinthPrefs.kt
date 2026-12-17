@@ -3,6 +3,7 @@ package com.plinth.clock.prefs
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.ColorRes
+import androidx.annotation.FontRes
 import androidx.annotation.StyleRes
 import androidx.preference.PreferenceManager
 import com.plinth.clock.R
@@ -24,10 +25,31 @@ enum class AccentOption(
     }
 }
 
+enum class ClockFontOption(
+    val key: String,
+    @FontRes val displayFontRes: Int?,
+    @FontRes val labelFontRes: Int?
+) {
+    DEFAULT("default", null, null),
+    BARLOW_CONDENSED("barlow_condensed", R.font.barlow_condensed_light, R.font.barlow_condensed_medium),
+    ROBOTO_MONO("roboto_mono", R.font.roboto_mono_light, R.font.roboto_mono_medium),
+    RUBIK("rubik", R.font.rubik_light, R.font.rubik_medium),
+    ROBOTO_SLAB("roboto_slab", R.font.roboto_slab_light, R.font.roboto_slab_medium),
+    SPACE_GROTESK("space_grotesk", R.font.space_grotesk_light, R.font.space_grotesk_medium),
+    INTER("inter", R.font.inter_light, R.font.inter_medium);
+
+    companion object {
+        fun fromKey(key: String?): ClockFontOption =
+            values().firstOrNull { it.key == key } ?: DEFAULT
+    }
+}
+
 object PlinthPrefs {
     const val KEY_USE_24H = "pref_use_24h"
     const val KEY_SHOW_SECONDS = "pref_show_seconds"
     const val KEY_ACCENT_COLOR = "pref_accent_color"
+    const val KEY_CLOCK_FONT = "pref_clock_font"
+    const val KEY_CLOCK_FONT_APPLY_DATE = "pref_clock_font_apply_date"
     const val KEY_BURN_IN_SHIFT = "pref_burn_in_shift"
     const val KEY_DESK_BRIGHTNESS = "pref_desk_brightness"
 
@@ -241,6 +263,20 @@ object PlinthPrefs {
 
     fun setAccentOption(context: Context, key: String) {
         prefs(context).edit().putString(KEY_ACCENT_COLOR, AccentOption.fromKey(key).key).apply()
+    }
+
+    fun getClockFontOption(context: Context): ClockFontOption =
+        ClockFontOption.fromKey(prefs(context).getString(KEY_CLOCK_FONT, ClockFontOption.DEFAULT.key))
+
+    fun setClockFontOption(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_CLOCK_FONT, ClockFontOption.fromKey(key).key).apply()
+    }
+
+    fun applyClockFontToDate(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CLOCK_FONT_APPLY_DATE, false)
+
+    fun setApplyClockFontToDate(context: Context, apply: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CLOCK_FONT_APPLY_DATE, apply).apply()
     }
 
     fun setBurnInShiftEnabled(context: Context, enabled: Boolean) {

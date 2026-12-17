@@ -13,6 +13,25 @@
         <item>red</item>
     </string-array>
 
+    <string-array name="clock_font_entries">
+        <item>Roboto (Default)</item>
+        <item>Barlow Condensed</item>
+        <item>Roboto Mono</item>
+        <item>Rubik</item>
+        <item>Roboto Slab</item>
+        <item>Space Grotesk</item>
+        <item>Inter</item>
+    </string-array>
+    <string-array name="clock_font_values">
+        <item>default</item>
+        <item>barlow_condensed</item>
+        <item>roboto_mono</item>
+        <item>rubik</item>
+        <item>roboto_slab</item>
+        <item>space_grotesk</item>
+        <item>inter</item>
+    </string-array>
+
     <string-array name="non_root_behavior_entries">
         <item>Black screen (keeps proximity wake live)</item>
         <item>Display sleep (allows system screen timeout)</item>

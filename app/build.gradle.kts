@@ -23,8 +23,8 @@ android {
         // Preserves native Android 7 Nougat runtime, alarm, and lockscreen behavior.
         //noinspection ExpiredTargetSdkVersion
         targetSdk = 25
-        versionCode = 4
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

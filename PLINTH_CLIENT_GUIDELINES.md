@@ -378,6 +378,8 @@ Returns every device preference category and runtime status:
     "use24Hour": false,
     "showSeconds": false,
     "accentColor": "teal",
+    "clockFont": "default",
+    "applyFontToDate": false,
     "burnInShift": true,
     "deskBrightness": 50
   },
@@ -429,6 +431,8 @@ Returns every device preference category and runtime status:
 Updates any subset of categories/fields.
 - **Validation constraints:**
   - `clock.accentColor`: `"teal" | "amber" | "blue_grey" | "red"`
+  - `clock.clockFont`: `"default" | "barlow_condensed" | "roboto_mono" | "rubik" | "roboto_slab" | "space_grotesk" | "inter"`
+  - `clock.applyFontToDate`: `boolean`
   - `clock.deskBrightness`: `1..100`
   - `calendar.lookahead`: `"7" | "14" | "30" | "60" | "month_end"`
   - `calendar.syncIntervalMinutes`: `0 | 30 | 60 | 180` (`0` = manual)

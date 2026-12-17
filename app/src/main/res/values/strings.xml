@@ -106,6 +106,9 @@
     <string name="pref_title_show_seconds">Show seconds</string>
     <string name="pref_summary_show_seconds">Display seconds beside the desk clock</string>
     <string name="pref_title_accent">Accent color</string>
+    <string name="pref_title_clock_font">Clock font</string>
+    <string name="pref_title_clock_font_date">Apply clock font to day &amp; date</string>
+    <string name="pref_summary_clock_font_date">Also use the selected clock font for day of week and date</string>
     <string name="pref_title_burn_in">Burn-in pixel shift</string>
     <string name="pref_summary_burn_in">Subtly shift clock position every 60 seconds</string>
     <string name="pref_title_desk_brightness">Desk display brightness</string>

@@ -241,6 +241,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_USE_24H)?.isChecked = PlinthPrefs.use24Hour(ctx)
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_SHOW_SECONDS)?.isChecked = PlinthPrefs.showSeconds(ctx)
         findPreference<ListPreference>(PlinthPrefs.KEY_ACCENT_COLOR)?.value = PlinthPrefs.getAccentOption(ctx).key
+        findPreference<ListPreference>(PlinthPrefs.KEY_CLOCK_FONT)?.value = PlinthPrefs.getClockFontOption(ctx).key
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CLOCK_FONT_APPLY_DATE)?.isChecked = PlinthPrefs.applyClockFontToDate(ctx)
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_BURN_IN_SHIFT)?.isChecked = PlinthPrefs.isBurnInShiftEnabled(ctx)
         findPreference<SeekBarPreference>(PlinthPrefs.KEY_DESK_BRIGHTNESS)?.value = PlinthPrefs.getDeskBrightness(ctx)
 

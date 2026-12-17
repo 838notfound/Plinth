@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -28,6 +29,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmScheduler
@@ -52,6 +54,7 @@ import com.plinth.clock.media.MediaPlaybackState
 import com.plinth.clock.media.MediaPlaybackStore
 import com.plinth.clock.media.MediaTimeFormatter
 import com.plinth.clock.prefs.AccentOption
+import com.plinth.clock.prefs.ClockFontOption
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
 import com.plinth.clock.server.AlarmWebServerService
@@ -79,6 +82,13 @@ class ClockActivity : AppCompatActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentAccent: AccentOption = AccentOption.TEAL
+    private var defaultClockTimeTypeface: Typeface? = null
+    private var defaultClockAmPmTypeface: Typeface? = null
+    private var defaultClockSecondsTypeface: Typeface? = null
+    private var defaultDayOfWeekTypeface: Typeface? = null
+    private var defaultDateTypeface: Typeface? = null
+    private var appliedClockFontKey: String? = null
+    private var appliedFontToDate: Boolean? = null
     private var isActivityResumed = false
     private var controlsVisible = false
     private var displayState = DisplayState.NORMAL
@@ -221,6 +231,11 @@ class ClockActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         clockPageBinding = PageClockBinding.inflate(layoutInflater)
+        defaultClockTimeTypeface = clockPageBinding.textClockTime.typeface
+        defaultClockAmPmTypeface = clockPageBinding.textClockAmpm.typeface
+        defaultClockSecondsTypeface = clockPageBinding.textClockSeconds.typeface
+        defaultDayOfWeekTypeface = clockPageBinding.textDayOfWeek.typeface
+        defaultDateTypeface = clockPageBinding.textDate.typeface
         calendarPageBinding = PageCalendarBinding.inflate(layoutInflater)
         mediaPageBinding = PageMediaBinding.inflate(layoutInflater)
 
@@ -265,6 +280,7 @@ class ClockActivity : AppCompatActivity() {
         setupControls()
         setupBlackoutGestures()
         applyAccentStyling()
+        applyClockTypography()
         updateBrightnessUiAndWindow()
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
@@ -344,6 +360,7 @@ class ClockActivity : AppCompatActivity() {
         }
         applyImmersiveMode()
         applyAccentStyling()
+        applyClockTypography()
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
@@ -415,6 +432,7 @@ class ClockActivity : AppCompatActivity() {
             recreate()
             return
         }
+        applyClockTypography()
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
@@ -791,6 +809,34 @@ class ClockActivity : AppCompatActivity() {
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
+    }
+
+    private fun applyClockTypography() {
+        val fontOption = PlinthPrefs.getClockFontOption(this)
+        val applyToDate = PlinthPrefs.applyClockFontToDate(this)
+        if (appliedClockFontKey == fontOption.key && appliedFontToDate == applyToDate) {
+            return
+        }
+        appliedClockFontKey = fontOption.key
+        appliedFontToDate = applyToDate
+
+        val displayTypeface = fontOption.displayFontRes?.let { ResourcesCompat.getFont(this, it) }
+        val labelTypeface = fontOption.labelFontRes?.let { ResourcesCompat.getFont(this, it) }
+
+        clockPageBinding.textClockTime.typeface = displayTypeface ?: defaultClockTimeTypeface
+        clockPageBinding.textClockTime.fontFeatureSettings = "tnum"
+        clockPageBinding.textClockSeconds.typeface = displayTypeface ?: defaultClockSecondsTypeface
+        clockPageBinding.textClockSeconds.fontFeatureSettings = "tnum"
+        clockPageBinding.textClockAmpm.typeface = labelTypeface ?: defaultClockAmPmTypeface
+
+        if (applyToDate && displayTypeface != null) {
+            clockPageBinding.textDayOfWeek.typeface = labelTypeface ?: displayTypeface
+            clockPageBinding.textDate.typeface = displayTypeface
+        } else {
+            clockPageBinding.textDayOfWeek.typeface = defaultDayOfWeekTypeface
+            clockPageBinding.textDate.typeface = defaultDateTypeface
+        }
+        clockPageBinding.textClockTime.requestLayout()
     }
 
     private fun updateBrightnessUiAndWindow() {
