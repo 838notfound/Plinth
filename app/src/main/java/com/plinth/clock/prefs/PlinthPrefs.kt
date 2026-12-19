@@ -61,6 +61,15 @@ object PlinthPrefs {
     const val KEY_AMBIENT_WAKE_BRIGHTNESS = "pref_ambient_wake_brightness"
     const val KEY_NON_ROOT_BEHAVIOR = "pref_non_root_behavior"
 
+    const val KEY_LIGHT_BLACKOUT_ENABLED = "pref_light_blackout_enabled"
+    const val KEY_LIGHT_OFF_LUX = "pref_light_off_lux"
+    const val KEY_LIGHT_ON_LUX = "pref_light_on_lux"
+    const val KEY_LIGHT_DEBOUNCE_SECONDS = "pref_light_debounce_seconds"
+
+    const val DEFAULT_LIGHT_OFF_LUX = 5
+    const val DEFAULT_LIGHT_ON_LUX = 15
+    const val DEFAULT_LIGHT_DEBOUNCE_SECONDS = 3
+
     const val KEY_ROOT_BACKLIGHT_ENABLED = "pref_root_backlight_enabled"
     const val KEY_ROOT_SYSFS_PATH = "pref_root_sysfs_path"
     const val KEY_ROOT_TEST_BACKLIGHT = "pref_root_test_backlight"
@@ -301,6 +310,37 @@ object PlinthPrefs {
     fun setNonRootBehavior(context: Context, behavior: String) {
         val safe = if (behavior == NON_ROOT_DISPLAY_SLEEP) NON_ROOT_DISPLAY_SLEEP else NON_ROOT_BLACK_SCREEN
         prefs(context).edit().putString(KEY_NON_ROOT_BEHAVIOR, safe).apply()
+    }
+
+    fun isLightBlackoutEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LIGHT_BLACKOUT_ENABLED, false)
+
+    fun setLightBlackoutEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LIGHT_BLACKOUT_ENABLED, enabled).apply()
+    }
+
+    fun getLightOffLux(context: Context): Int =
+        prefs(context).getInt(KEY_LIGHT_OFF_LUX, DEFAULT_LIGHT_OFF_LUX).coerceIn(0, 2000)
+
+    fun setLightOffLux(context: Context, lux: Int) {
+        prefs(context).edit().putInt(KEY_LIGHT_OFF_LUX, lux.coerceIn(0, 2000)).apply()
+    }
+
+    fun getLightOnLux(context: Context): Int {
+        val off = getLightOffLux(context)
+        return prefs(context).getInt(KEY_LIGHT_ON_LUX, DEFAULT_LIGHT_ON_LUX).coerceIn(off, 5000)
+    }
+
+    fun setLightOnLux(context: Context, lux: Int) {
+        val off = getLightOffLux(context)
+        prefs(context).edit().putInt(KEY_LIGHT_ON_LUX, lux.coerceIn(off, 5000)).apply()
+    }
+
+    fun getLightDebounceSeconds(context: Context): Int =
+        prefs(context).getInt(KEY_LIGHT_DEBOUNCE_SECONDS, DEFAULT_LIGHT_DEBOUNCE_SECONDS).coerceIn(1, 30)
+
+    fun setLightDebounceSeconds(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_LIGHT_DEBOUNCE_SECONDS, seconds.coerceIn(1, 30)).apply()
     }
 
     fun setDefaultSnoozeMinutes(context: Context, minutes: Int) {

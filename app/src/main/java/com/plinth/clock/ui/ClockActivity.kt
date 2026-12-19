@@ -1,5 +1,6 @@
 package com.plinth.clock.ui
 
+import android.animation.ValueAnimator
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -23,7 +24,9 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.SeekBar
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -35,6 +38,8 @@ import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmScheduler
 import com.plinth.clock.alarm.AlarmTimeCalculator
 import com.plinth.clock.alarm.StorageAudioHelper
+import com.plinth.clock.ambient.AmbientLightConfig
+import com.plinth.clock.ambient.AmbientLightMonitor
 import com.plinth.clock.ambient.AmbientScheduleConfig
 import com.plinth.clock.ambient.AmbientScheduleEvaluator
 import com.plinth.clock.ambient.BacklightController
@@ -79,6 +84,7 @@ class ClockActivity : AppCompatActivity() {
     private lateinit var calendarController: CalendarPageController
     private lateinit var mediaController: MediaPageController
     private lateinit var proximityWakeManager: ProximityWakeManager
+    private lateinit var ambientLightMonitor: AmbientLightMonitor
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var currentAccent: AccentOption = AccentOption.TEAL
@@ -95,9 +101,12 @@ class ClockActivity : AppCompatActivity() {
     private var isQuickDimActive = false
     private var isManualBlackout = false
     private var manualOverrideUntilScheduleExits = false
+    private var lightWantsBlackout = false
+    private var manualOverrideUntilLightBright = false
     private var burnInStepIndex = 0
     private var lastBurnInShiftTimeMs = 0L
     private var lastWindowBrightnessChangeMs = 0L
+    private var windowBrightnessAnimator: ValueAnimator? = null
     private var lastBatteryIntent: Intent? = null
     private var lastCalendarSnapshot = CalendarCacheSnapshot(emptyList(), emptyList(), 0L, "")
     private var clockMediaDismissed = false
@@ -202,9 +211,13 @@ class ClockActivity : AppCompatActivity() {
 
     private val delayedRootBacklightOffRunnable = Runnable {
         if (displayState == DisplayState.AMBIENT_BLACKOUT && PlinthPrefs.isRootBacklightEnabled(this)) {
-            BacklightController.turnBacklightOff(this) { success ->
+            BacklightController.turnBacklightOff(
+                context = this,
+                animate = true,
+                durationMs = DISPLAY_FADE_OFF_MS
+            ) { success ->
                 if (!success && displayState == DisplayState.AMBIENT_BLACKOUT) {
-                    applyWindowBrightness(0.01f)
+                    animateWindowBrightness(MIN_WINDOW_BRIGHTNESS, DISPLAY_FADE_OFF_MS)
                 }
             }
         }
@@ -269,6 +282,13 @@ class ClockActivity : AppCompatActivity() {
         proximityWakeManager = ProximityWakeManager(this) {
             runOnUiThread { handleProximityWakeWave() }
         }
+        ambientLightMonitor = AmbientLightMonitor(
+            context = this,
+            configProvider = { buildAmbientLightConfig() },
+            onLightStateChanged = { isDark, _ ->
+                runOnUiThread { handleAmbientLightTransition(isDark) }
+            }
+        )
 
         BacklightController.restoreIfStuckZeroOnStartup(this)
         BacklightController.warmUpIfEnabled(this)
@@ -367,6 +387,7 @@ class ClockActivity : AppCompatActivity() {
         updateBrightnessUiAndWindow()
         refreshMediaUi(resetDismiss = false)
         calendarController.loadCacheAsync(andSyncIfStale = true)
+        syncAmbientLightMonitor(reevaluate = false)
         evaluateAmbientSchedule()
         scheduleNextTick()
         maybePromptStoragePermission()
@@ -384,16 +405,22 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(proximityReBlackoutRunnable)
         mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
         proximityWakeManager.stopListening()
+        ambientLightMonitor.stopListening()
+        cancelDisplayFades()
+        lightWantsBlackout = false
+        manualOverrideUntilLightBright = false
 
-        if (displayState != DisplayState.NORMAL || BacklightController.isBacklightCurrentlyZero()) {
-            exitBlackoutMode(suppressCurrentSchedule = false)
+        if (displayState != DisplayState.NORMAL || BacklightController.isBacklightDimmedOrFading()) {
+            exitBlackoutMode(suppressCurrentSchedule = false, animate = false)
         }
     }
 
     override fun onDestroy() {
+        cancelDisplayFades()
         proximityWakeManager.stopListening()
-        if (BacklightController.isBacklightCurrentlyZero()) {
-            BacklightController.restoreOriginalBrightness(this)
+        ambientLightMonitor.stopListening()
+        if (BacklightController.isBacklightDimmedOrFading()) {
+            BacklightController.restoreOriginalBrightness(this, animate = false)
         }
         super.onDestroy()
     }
@@ -433,11 +460,13 @@ class ClockActivity : AppCompatActivity() {
             return
         }
         applyClockTypography()
+        applyAutoLightButtonTint()
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
         updateBrightnessUiAndWindow()
         maybeApplyBurnInShift()
+        syncAmbientLightMonitor(reevaluate = true)
         evaluateAmbientSchedule()
         calendarController.refreshFromCacheOnly()
         refreshMediaUi(resetDismiss = false)
@@ -572,6 +601,26 @@ class ClockActivity : AppCompatActivity() {
             startActivity(Intent(this, SettingsActivity::class.java))
         }
 
+        binding.btnAutoLight.setOnClickListener {
+            if (!ambientLightMonitor.isSensorAvailable()) {
+                Toast.makeText(this, R.string.clock_auto_light_unavailable, Toast.LENGTH_SHORT).show()
+                resetControlsAutoHide()
+                return@setOnClickListener
+            }
+            val nextEnabled = !PlinthPrefs.isLightBlackoutEnabled(this)
+            PlinthPrefs.setLightBlackoutEnabled(this, nextEnabled)
+            manualOverrideUntilLightBright = false
+            syncAmbientLightMonitor(reevaluate = true)
+            applyAutoLightButtonTint()
+            val msg = if (nextEnabled) {
+                getString(R.string.clock_auto_light_on, PlinthPrefs.getLightOffLux(this))
+            } else {
+                getString(R.string.clock_auto_light_off)
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            resetControlsAutoHide()
+        }
+
         binding.btnQuickDim.setOnClickListener {
             isQuickDimActive = !isQuickDimActive
             updateBrightnessUiAndWindow()
@@ -601,6 +650,7 @@ class ClockActivity : AppCompatActivity() {
 
         binding.btnBlackoutNow.setOnClickListener {
             manualOverrideUntilScheduleExits = false
+            manualOverrideUntilLightBright = false
             enterBlackoutMode(manual = true)
         }
     }
@@ -631,18 +681,69 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
-    private fun evaluateAmbientSchedule() {
+    private fun buildAmbientLightConfig(): AmbientLightConfig = AmbientLightConfig(
+        enabled = PlinthPrefs.isLightBlackoutEnabled(this),
+        turnOffLux = PlinthPrefs.getLightOffLux(this).toFloat(),
+        turnOnLux = PlinthPrefs.getLightOnLux(this).toFloat(),
+        debounceMillis = PlinthPrefs.getLightDebounceSeconds(this) * 1000L
+    )
+
+    private fun isWithinActiveSchedule(): Boolean {
         val config = AmbientScheduleConfig(
             enabled = PlinthPrefs.isAmbientEnabled(this),
             startMinuteOfDay = PlinthPrefs.getAmbientStartMinutes(this),
             endMinuteOfDay = PlinthPrefs.getAmbientEndMinutes(this),
             activeDaysMask = PlinthPrefs.getAmbientDaysMask(this)
         )
-        val withinSchedule = AmbientScheduleEvaluator.isWithinSchedule(config, System.currentTimeMillis())
+        return AmbientScheduleEvaluator.isWithinSchedule(config, System.currentTimeMillis())
+    }
+
+    private fun syncAmbientLightMonitor(reevaluate: Boolean) {
+        val shouldListen = isActivityResumed &&
+            PlinthPrefs.isLightBlackoutEnabled(this) &&
+            ambientLightMonitor.isSensorAvailable()
+        if (shouldListen) {
+            ambientLightMonitor.startListening(initialDark = lightWantsBlackout)
+            if (reevaluate) {
+                ambientLightMonitor.reevaluateNow()
+            }
+        } else {
+            ambientLightMonitor.stopListening()
+            val wasDark = lightWantsBlackout
+            lightWantsBlackout = false
+            manualOverrideUntilLightBright = false
+            val scheduleHolding = isWithinActiveSchedule() && !manualOverrideUntilScheduleExits
+            if (wasDark && displayState != DisplayState.NORMAL && !isManualBlackout && !scheduleHolding) {
+                exitBlackoutMode(suppressCurrentSchedule = false)
+            }
+        }
+    }
+
+    private fun handleAmbientLightTransition(isDark: Boolean) {
+        if (!isActivityResumed || !PlinthPrefs.isLightBlackoutEnabled(this)) return
+        lightWantsBlackout = isDark
+        if (isDark) {
+            if (displayState == DisplayState.NORMAL && !manualOverrideUntilLightBright) {
+                enterBlackoutMode(manual = false)
+            }
+        } else {
+            manualOverrideUntilLightBright = false
+            val scheduleHolding = isWithinActiveSchedule() && !manualOverrideUntilScheduleExits
+            if (displayState != DisplayState.NORMAL && !isManualBlackout && !scheduleHolding) {
+                exitBlackoutMode(suppressCurrentSchedule = false)
+            }
+        }
+    }
+
+    private fun evaluateAmbientSchedule() {
+        val withinSchedule = isWithinActiveSchedule()
 
         if (!withinSchedule) {
             manualOverrideUntilScheduleExits = false
-            if (displayState != DisplayState.NORMAL && !isManualBlackout) {
+            val lightHolding = PlinthPrefs.isLightBlackoutEnabled(this) &&
+                lightWantsBlackout &&
+                !manualOverrideUntilLightBright
+            if (displayState != DisplayState.NORMAL && !isManualBlackout && !lightHolding) {
                 exitBlackoutMode(suppressCurrentSchedule = false)
             }
             return
@@ -660,16 +761,24 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         mainHandler.removeCallbacks(mediaProgressRunnable)
+        cancelDisplayFades()
 
         setControlsVisible(false)
-        binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
-        applyOrientationForPage(PAGE_CLOCK)
         binding.clockViewPager.isUserInputEnabled = false
-        binding.blackoutOverlay.visibility = View.VISIBLE
         binding.textBlackoutHint.visibility = View.GONE
 
         val useRoot = PlinthPrefs.isRootBacklightEnabled(this)
         val useSleep = PlinthPrefs.useNonRootDisplaySleep(this)
+
+        fadeBlackoutOverlay(toVisible = true, durationMs = DISPLAY_FADE_OFF_MS) {
+            if (displayState == DisplayState.AMBIENT_BLACKOUT) {
+                binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
+                applyOrientationForPage(PAGE_CLOCK)
+                if (!useRoot && useSleep) {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
 
         if (useRoot) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -681,12 +790,8 @@ class ClockActivity : AppCompatActivity() {
                 mainHandler.postDelayed(delayedRootBacklightOffRunnable, settleDelayMs)
             }
         } else {
-            if (useSleep) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            } else {
-                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-            applyWindowBrightness(0.01f)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            animateWindowBrightness(MIN_WINDOW_BRIGHTNESS, DISPLAY_FADE_OFF_MS)
         }
 
         proximityWakeManager.startListening()
@@ -699,26 +804,33 @@ class ClockActivity : AppCompatActivity() {
         displayState = DisplayState.PROXIMITY_AWAKE
         proximityWakeManager.stopListening()
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
+        cancelDisplayFades()
 
         binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
         applyOrientationForPage(PAGE_CLOCK)
         binding.clockViewPager.isUserInputEnabled = true
-        binding.blackoutOverlay.visibility = View.GONE
         binding.textBlackoutHint.visibility = View.GONE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val wakePct = PlinthPrefs.getAmbientWakeBrightness(this)
+        val windowWake = (MIN_WINDOW_BRIGHTNESS + (wakePct / 100f) * 0.99f).coerceIn(0.02f, 1.0f)
+
+        fadeBlackoutOverlay(toVisible = false, durationMs = DISPLAY_FADE_ON_MS)
+
         if (PlinthPrefs.isRootBacklightEnabled(this)) {
             mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
-            BacklightController.setWakeBrightness(this, wakePct) { success ->
+            BacklightController.setWakeBrightness(
+                context = this,
+                wakePercent = wakePct,
+                animate = true,
+                durationMs = DISPLAY_FADE_ON_MS
+            ) { success ->
                 if (!success && displayState == DisplayState.PROXIMITY_AWAKE) {
-                    val windowWake = (0.01f + (wakePct / 100f) * 0.99f).coerceIn(0.02f, 1.0f)
-                    applyWindowBrightness(windowWake)
+                    animateWindowBrightness(windowWake, DISPLAY_FADE_ON_MS)
                 }
             }
         } else {
-            val windowWake = (0.01f + (wakePct / 100f) * 0.99f).coerceIn(0.02f, 1.0f)
-            applyWindowBrightness(windowWake)
+            animateWindowBrightness(windowWake, DISPLAY_FADE_ON_MS)
         }
 
         updateClockAndDate()
@@ -735,32 +847,102 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.postDelayed(proximityReBlackoutRunnable, wakeMs)
     }
 
-    private fun exitBlackoutMode(suppressCurrentSchedule: Boolean) {
+    private fun exitBlackoutMode(suppressCurrentSchedule: Boolean, animate: Boolean = true) {
         displayState = DisplayState.NORMAL
         isManualBlackout = false
         if (suppressCurrentSchedule) {
-            manualOverrideUntilScheduleExits = true
+            if (isWithinActiveSchedule()) {
+                manualOverrideUntilScheduleExits = true
+            }
+            if (PlinthPrefs.isLightBlackoutEnabled(this) && lightWantsBlackout) {
+                manualOverrideUntilLightBright = true
+            }
         }
 
         mainHandler.removeCallbacks(proximityReBlackoutRunnable)
         mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         proximityWakeManager.stopListening()
+        cancelDisplayFades()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         binding.clockViewPager.isUserInputEnabled = true
-        binding.blackoutOverlay.visibility = View.GONE
         binding.textBlackoutHint.visibility = View.GONE
 
-        if (PlinthPrefs.isRootBacklightEnabled(this) || BacklightController.isBacklightCurrentlyZero()) {
-            BacklightController.restoreOriginalBrightness(this)
+        if (animate) {
+            fadeBlackoutOverlay(toVisible = false, durationMs = DISPLAY_FADE_ON_MS)
+        } else {
+            binding.blackoutOverlay.alpha = 0f
+            binding.blackoutOverlay.visibility = View.GONE
         }
-        updateBrightnessUiAndWindow()
+
+        if (PlinthPrefs.isRootBacklightEnabled(this) || BacklightController.isBacklightDimmedOrFading()) {
+            BacklightController.restoreOriginalBrightness(
+                context = this,
+                animate = animate,
+                durationMs = DISPLAY_FADE_ON_MS
+            )
+        }
+        updateBrightnessUiAndWindow(animate = animate)
         updateClockAndDate()
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
         scheduleNextTick()
+    }
+
+    private fun cancelDisplayFades() {
+        binding.blackoutOverlay.animate().cancel()
+        windowBrightnessAnimator?.cancel()
+        windowBrightnessAnimator = null
+    }
+
+    private fun fadeBlackoutOverlay(
+        toVisible: Boolean,
+        durationMs: Long,
+        onEnd: (() -> Unit)? = null
+    ) {
+        val overlay = binding.blackoutOverlay
+        overlay.animate().cancel()
+        if (toVisible) {
+            if (overlay.visibility == View.VISIBLE && overlay.alpha >= 0.99f) {
+                onEnd?.invoke()
+                return
+            }
+            if (overlay.visibility != View.VISIBLE) {
+                overlay.alpha = 0f
+                overlay.visibility = View.VISIBLE
+            }
+            overlay.animate()
+                .alpha(1f)
+                .setDuration(durationMs)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (displayState == DisplayState.AMBIENT_BLACKOUT) {
+                        overlay.alpha = 1f
+                        onEnd?.invoke()
+                    }
+                }
+                .start()
+        } else {
+            if (overlay.visibility != View.VISIBLE) {
+                overlay.alpha = 0f
+                onEnd?.invoke()
+                return
+            }
+            overlay.animate()
+                .alpha(0f)
+                .setDuration(durationMs)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (displayState != DisplayState.AMBIENT_BLACKOUT) {
+                        overlay.alpha = 0f
+                        overlay.visibility = View.GONE
+                        onEnd?.invoke()
+                    }
+                }
+                .start()
+        }
     }
 
     private fun showBlackoutHintBriefly() {
@@ -805,10 +987,21 @@ class ClockActivity : AppCompatActivity() {
         clockPageBinding.textClockAmpm.setTextColor(accentColor)
         calendarController.applyAccent(accentColor)
         mediaController.applyAccent(accentColor)
+        applyAutoLightButtonTint()
         updateBatteryUi(lastBatteryIntent)
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
+    }
+
+    private fun applyAutoLightButtonTint() {
+        val enabled = PlinthPrefs.isLightBlackoutEnabled(this) && ambientLightMonitor.isSensorAvailable()
+        val color = ContextCompat.getColor(
+            this,
+            if (enabled) currentAccent.colorRes else R.color.plinth_text_muted
+        )
+        binding.btnAutoLight.imageTintList = ColorStateList.valueOf(color)
+        binding.btnAutoLight.alpha = if (enabled) 1.0f else 0.72f
     }
 
     private fun applyClockTypography() {
@@ -839,7 +1032,7 @@ class ClockActivity : AppCompatActivity() {
         clockPageBinding.textClockTime.requestLayout()
     }
 
-    private fun updateBrightnessUiAndWindow() {
+    private fun updateBrightnessUiAndWindow(animate: Boolean = false) {
         val savedPercent = PlinthPrefs.getDeskBrightness(this)
         val effectivePercent = if (isQuickDimActive) QUICK_DIM_PERCENT else savedPercent
         binding.seekBrightness.progress = (savedPercent - 1).coerceIn(0, 99)
@@ -847,8 +1040,33 @@ class ClockActivity : AppCompatActivity() {
         binding.btnQuickDim.alpha = if (isQuickDimActive) 1.0f else 0.72f
 
         if (displayState == DisplayState.NORMAL) {
-            val brightness = (0.01f + (effectivePercent / 100f) * 0.99f).coerceIn(0.01f, 1.0f)
-            applyWindowBrightness(brightness)
+            val brightness = (MIN_WINDOW_BRIGHTNESS + (effectivePercent / 100f) * 0.99f).coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
+            if (animate) {
+                animateWindowBrightness(brightness, DISPLAY_FADE_ON_MS)
+            } else {
+                windowBrightnessAnimator?.cancel()
+                windowBrightnessAnimator = null
+                applyWindowBrightness(brightness)
+            }
+        }
+    }
+
+    private fun animateWindowBrightness(targetBrightness: Float, durationMs: Long) {
+        windowBrightnessAnimator?.cancel()
+        val safeTarget = targetBrightness.coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
+        val rawCurrent = window.attributes.screenBrightness
+        val startBrightness = if (rawCurrent >= MIN_WINDOW_BRIGHTNESS) rawCurrent else safeTarget
+        if (abs(startBrightness - safeTarget) < 0.005f || durationMs <= 0L) {
+            applyWindowBrightness(safeTarget)
+            return
+        }
+        windowBrightnessAnimator = ValueAnimator.ofFloat(startBrightness, safeTarget).apply {
+            duration = durationMs
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { anim ->
+                applyWindowBrightness(anim.animatedValue as Float)
+            }
+            start()
         }
     }
 
@@ -1224,6 +1442,9 @@ class ClockActivity : AppCompatActivity() {
         private const val STATE_CURRENT_PAGE = "state_current_page"
         private const val CONTROLS_AUTO_HIDE_MS = 4000L
         private const val BLACKOUT_HINT_DURATION_MS = 1800L
+        private const val DISPLAY_FADE_OFF_MS = 550L
+        private const val DISPLAY_FADE_ON_MS = 450L
+        private const val MIN_WINDOW_BRIGHTNESS = 0.01f
         private const val BURN_IN_INTERVAL_MS = 60_000L
         private const val PAUSED_COLLAPSE_DELAY_MS = 180_000L
         private const val QUICK_DIM_PERCENT = 8

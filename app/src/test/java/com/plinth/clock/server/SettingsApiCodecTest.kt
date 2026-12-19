@@ -32,6 +32,11 @@ class SettingsApiCodecTest {
         ambientWakeSeconds = 7,
         ambientWakeBrightness = 15,
         nonRootBehavior = PlinthPrefs.NON_ROOT_BLACK_SCREEN,
+        lightBlackoutEnabled = false,
+        lightOffLux = 5,
+        lightOnLux = 15,
+        lightDebounceSeconds = 3,
+        lightSensorAvailable = true,
         rootEnabled = false,
         rootSysfsPathOverride = "",
         detectedSysfsPath = "/sys/class/leds/lcd-backlight/brightness",
@@ -55,6 +60,10 @@ class SettingsApiCodecTest {
         assertEquals("14", obj.getJSONObject("calendar").getString("lookahead"))
         assertEquals("23:00", obj.getJSONObject("ambient").getString("startTime"))
         assertEquals("06:30", obj.getJSONObject("ambient").getString("endTime"))
+        assertEquals(5, obj.getJSONObject("lightBlackout").getInt("turnOffLux"))
+        assertEquals(15, obj.getJSONObject("lightBlackout").getInt("turnOnLux"))
+        assertEquals(3, obj.getJSONObject("lightBlackout").getInt("debounceSeconds"))
+        assertTrue(obj.getJSONObject("lightBlackout").getBoolean("sensorAvailable"))
         assertEquals(255, obj.getJSONObject("root").getInt("maxBrightness"))
         assertEquals(9, obj.getJSONObject("alarms").getInt("defaultSnoozeMinutes"))
         assertTrue(obj.getJSONObject("webServer").getBoolean("pinSet"))
@@ -68,6 +77,7 @@ class SettingsApiCodecTest {
               "clock": { "use24Hour": true, "accentColor": "amber", "clockFont": "space_grotesk", "applyFontToDate": true, "deskBrightness": 80 },
               "calendar": { "lookahead": "30", "syncIntervalMinutes": 180, "syncBirthdays": false },
               "ambient": { "enabled": true, "startTime": "22:45", "endMinutes": 420, "days": ["MON", "FRI"], "wakeSeconds": 12 },
+              "lightBlackout": { "enabled": true, "turnOffLux": 4, "turnOnLux": 20, "debounceSeconds": 5 },
               "alarms": { "defaultSnoozeMinutes": 15, "defaultVolumeRamp": false },
               "webServer": { "preferredPort": 9001 }
             }
@@ -87,6 +97,10 @@ class SettingsApiCodecTest {
         assertEquals(420, res.updated.ambientEndMinutes)
         assertEquals(AlarmItem.DAY_MON or AlarmItem.DAY_FRI, res.updated.ambientDaysMask)
         assertEquals(12, res.updated.ambientWakeSeconds)
+        assertTrue(res.updated.lightBlackoutEnabled)
+        assertEquals(4, res.updated.lightOffLux)
+        assertEquals(20, res.updated.lightOnLux)
+        assertEquals(5, res.updated.lightDebounceSeconds)
         assertEquals(15, res.updated.defaultSnoozeMinutes)
         assertFalse(res.updated.defaultVolumeRamp)
         assertEquals(9001, res.updated.preferredWebPort)
@@ -110,6 +124,9 @@ class SettingsApiCodecTest {
             """{"ambient":{"startTime":"25:00"}}""",
             """{"ambient":{"wakeSeconds":2}}""",
             """{"ambient":{"wakeBrightness":80}}""",
+            """{"lightBlackout":{"turnOffLux":2500}}""",
+            """{"lightBlackout":{"turnOffLux":30,"turnOnLux":10}}""",
+            """{"lightBlackout":{"debounceSeconds":0}}""",
             """{"alarms":{"defaultSnoozeMinutes":7}}""",
             """{"webServer":{"preferredPort":80}}"""
         )

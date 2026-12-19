@@ -189,6 +189,23 @@
             android:title="@string/pref_title_non_root_behavior"
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_light_blackout_enabled"
+            android:summary="@string/pref_summary_light_blackout"
+            android:title="@string/pref_title_light_blackout"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_light_threshold_config"
+            android:title="@string/pref_title_light_thresholds"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_light_check_now"
+            android:title="@string/pref_title_light_check_now"
+            app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

@@ -311,6 +311,11 @@ class AlarmWebServer(
             } else {
                 jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
             }
+            "/api/v1/ambient/light" -> return if (req.method == "GET") {
+                managementHandlers.handleGetAmbientLight()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET")
+            }
             "/api/v1/sounds" -> return when (req.method) {
                 "GET" -> managementHandlers.handleListSounds()
                 "POST" -> managementHandlers.handleUploadSound(req, parseQueryParams(req.query))

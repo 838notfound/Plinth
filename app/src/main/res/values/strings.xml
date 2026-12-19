@@ -9,6 +9,10 @@
     <string name="action_settings">Settings</string>
     <string name="action_blackout">Blackout</string>
     <string name="action_quick_dim">Toggle quick dim</string>
+    <string name="action_auto_light">Toggle auto light blackout</string>
+    <string name="clock_auto_light_on">Auto light blackout on (&lt; %1$d lx)</string>
+    <string name="clock_auto_light_off">Auto light blackout off</string>
+    <string name="clock_auto_light_unavailable">No ambient light sensor on this device</string>
     <string name="clock_no_alarms">No alarms set</string>
     <string name="clock_battery_pct">%1$d%%</string>
     <string name="clock_battery_charging">%1$d%% · Charging</string>
@@ -163,6 +167,25 @@
     <string name="pref_title_ambient_wake_seconds">Proximity wake duration (seconds)</string>
     <string name="pref_title_ambient_wake_brightness">Ambient wake brightness (%)</string>
     <string name="pref_title_non_root_behavior">Non-root blackout behavior</string>
+    <string name="pref_title_light_blackout">Auto blackout by room light</string>
+    <string name="pref_summary_light_blackout">Turn display off in a dark room and back on when light returns</string>
+    <string name="pref_title_light_thresholds">Light level thresholds</string>
+    <string name="pref_summary_light_thresholds">Off below %1$d lx · On above %2$d lx · %3$ds delay</string>
+    <string name="pref_title_light_check_now">Current room light level</string>
+    <string name="pref_summary_light_live">%1$s · %2$s (tap to tune thresholds)</string>
+    <string name="pref_summary_light_waiting">Reading light sensor… (tap to tune thresholds)</string>
+    <string name="pref_summary_light_unavailable">No ambient light sensor detected on this device</string>
+    <string name="light_dialog_title">Room Light Auto-Blackout</string>
+    <string name="light_dialog_live_label">Live sensor reading</string>
+    <string name="light_reading_waiting">-- lx</string>
+    <string name="light_sensor_range">Sensor max: %1$d lx</string>
+    <string name="light_use_current">Use current</string>
+    <string name="light_off_label">Turn off below: %1$d lx</string>
+    <string name="light_off_help">Shuts display off when the room stays below this brightness</string>
+    <string name="light_on_label">Turn on above: %1$d lx</string>
+    <string name="light_on_help">Restores display when light rises to this level or higher</string>
+    <string name="light_debounce_label">Hold delay: %1$d s</string>
+    <string name="light_debounce_help">Prevents brief shadows or flashes from toggling the screen</string>
 
     <string name="pref_cat_root">Root Hardware Control (LCD Backlight)</string>
     <string name="pref_title_root_backlight">Enable root backlight off</string>

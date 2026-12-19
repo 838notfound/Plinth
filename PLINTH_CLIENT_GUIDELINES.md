@@ -404,6 +404,13 @@ Returns every device preference category and runtime status:
     "wakeBrightness": 15,
     "nonRootBehavior": "black_screen"
   },
+  "lightBlackout": {
+    "enabled": false,
+    "turnOffLux": 5,
+    "turnOnLux": 15,
+    "debounceSeconds": 3,
+    "sensorAvailable": true
+  },
   "root": {
     "enabled": false,
     "sysfsPathOverride": "",
@@ -441,6 +448,10 @@ Updates any subset of categories/fields.
   - `ambient.wakeSeconds`: `3..30`
   - `ambient.wakeBrightness`: `1..50`
   - `ambient.nonRootBehavior`: `"black_screen" | "display_sleep"`
+  - `lightBlackout.enabled`: `boolean`
+  - `lightBlackout.turnOffLux`: `0..2000`
+  - `lightBlackout.turnOnLux`: `0..5000` (must be `>= turnOffLux`)
+  - `lightBlackout.debounceSeconds`: `1..30`
   - `alarms.defaultSnoozeMinutes`: `5 | 9 | 10 | 15 | 20 | 30`
   - `webServer.preferredPort`: `0` (auto) or `1024..65535`
   - `webServer.pin`: pass string to set new PIN, `""` to clear, or **omit** to keep unchanged.
@@ -450,6 +461,25 @@ Updates any subset of categories/fields.
 #### 3. `POST /api/v1/settings/root/probe` & `POST /api/v1/settings/root/test`
 - `probe` probes `su` and sysfs paths (`/sys/class/leds/lcd-backlight/brightness`, `/sys/class/backlight/*/brightness`, `/sys/class/leds/*backlight*/brightness`, or `sysfsPathOverride`).
 - `test` turns hardware backlight off (`0`) for 3 seconds and guarantees restoration (`200 OK` with `{"success":true,"detail":...}`).
+
+#### 4. `GET /api/v1/ambient/light`
+Reads the current room light level from `Sensor.TYPE_LIGHT` (uses a cached reading if `<= 2500 ms` old, otherwise performs a short one-shot sensor sample up to `1200 ms`):
+```json
+{
+  "sensorAvailable": true,
+  "sensorName": "TCS3720 Light",
+  "maxRange": 65535.0,
+  "lux": 12.4,
+  "description": "Dim bedroom",
+  "timestampMillis": 1734592000000,
+  "ageMillis": 120,
+  "lightBlackoutEnabled": true,
+  "turnOffLux": 5,
+  "turnOnLux": 15,
+  "debounceSeconds": 3,
+  "isDark": false
+}
+```
 
 ---
 

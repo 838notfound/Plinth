@@ -49,4 +49,23 @@ class BacklightSafetyTest {
         assertFalse(fail.success)
         assertEquals("sh: permission denied", fail.output)
     }
+
+    @Test
+    fun computeFadeSteps_isMonotonicDeduplicatedAndLandsOnTarget() {
+        val down = BacklightController.computeFadeSteps(180, 0, stepCount = 12)
+        assertEquals(0, down.last())
+        assertTrue(down.size in 2..12)
+        for (i in 1 until down.size) {
+            assertTrue("Expected descending fade steps at $i: $down", down[i] < down[i - 1])
+        }
+
+        val up = BacklightController.computeFadeSteps(0, 128, stepCount = 12)
+        assertEquals(128, up.last())
+        assertTrue(up.size in 2..12)
+        for (i in 1 until up.size) {
+            assertTrue("Expected ascending fade steps at $i: $up", up[i] > up[i - 1])
+        }
+
+        assertEquals(listOf(42), BacklightController.computeFadeSteps(42, 42, stepCount = 12))
+    }
 }

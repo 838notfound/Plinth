@@ -7,6 +7,8 @@ import android.os.Looper
 import android.util.Base64
 import com.plinth.clock.alarm.AlarmSoundOption
 import com.plinth.clock.alarm.StorageAudioHelper
+import com.plinth.clock.ambient.AmbientLightScale
+import com.plinth.clock.ambient.AmbientLightState
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.ambient.BacklightProbeResult
 import com.plinth.clock.calendar.CalendarRepository
@@ -105,6 +107,32 @@ internal class ServerManagementHandlers(private val appContext: Context) {
             put("maxBrightness", probe.maxBrightness)
             put("currentBrightness", probe.currentBrightness ?: JSONObject.NULL)
             put("sysfsPathOverride", PlinthPrefs.getRootSysfsPath(appContext))
+        }
+        return jsonOk(200, "OK", payload)
+    }
+
+    fun handleGetAmbientLight(): HttpResponse {
+        val reading = AmbientLightState.sampleOnceBlocking(appContext, maxAgeMs = 2_500L, timeoutMs = 1_200L)
+        val now = System.currentTimeMillis()
+        val luxVal = reading.lux
+        val payload = JSONObject().apply {
+            put("sensorAvailable", reading.sensorAvailable)
+            put("sensorName", reading.sensorName)
+            put("maxRange", reading.maxRange.toDouble())
+            if (luxVal != null) {
+                put("lux", (Math.round(luxVal * 10.0) / 10.0))
+                put("description", AmbientLightScale.describeLux(luxVal))
+            } else {
+                put("lux", JSONObject.NULL)
+                put("description", if (reading.sensorAvailable) "Waiting for sensor" else "No light sensor")
+            }
+            put("timestampMillis", reading.timestampMillis)
+            put("ageMillis", if (reading.timestampMillis > 0L) (now - reading.timestampMillis).coerceAtLeast(0L) else JSONObject.NULL)
+            put("lightBlackoutEnabled", PlinthPrefs.isLightBlackoutEnabled(appContext))
+            put("turnOffLux", PlinthPrefs.getLightOffLux(appContext))
+            put("turnOnLux", PlinthPrefs.getLightOnLux(appContext))
+            put("debounceSeconds", PlinthPrefs.getLightDebounceSeconds(appContext))
+            put("isDark", AmbientLightState.isDark())
         }
         return jsonOk(200, "OK", payload)
     }

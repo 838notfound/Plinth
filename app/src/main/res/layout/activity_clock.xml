@@ -135,6 +135,15 @@
             android:paddingEnd="@dimen/plinth_space_sm">
 
             <ImageButton
+                android:id="@+id/btn_auto_light"
+                android:layout_width="@dimen/plinth_touch_target_min"
+                android:layout_height="@dimen/plinth_touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/action_auto_light"
+                android:src="@drawable/ic_brightness_auto"
+                app:tint="@color/plinth_text_muted" />
+
+            <ImageButton
                 android:id="@+id/btn_quick_dim"
                 android:layout_width="@dimen/plinth_touch_target_min"
                 android:layout_height="@dimen/plinth_touch_target_min"

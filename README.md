@@ -45,8 +45,9 @@ Plinth is a lightweight horizontal desk and bedside alarm clock built specifical
 - Supports system alarm ringtones, silent mode, internal storage audio browsing, and direct audio file uploads saved into `Plinth/Alarms` (backed by `READ`/`WRITE_EXTERNAL_STORAGE` on Android 7-10 and `MANAGE_EXTERNAL_STORAGE` All Files Access on Android 11+).
 - Automatically reschedules armed alarms and active snoozes after reboot, package replacement, time changes, or timezone changes (`BootReceiver`).
 
-### 5. Ambient Schedule, Proximity Wake & Root Backlight Control
+### 5. Ambient Schedule, Auto Light Blackout, Proximity Wake & Root Backlight Control
 - Configurable time windows (handling overnight wrap-around such as `23:00` to `06:30`) and active weekdays.
+- **Auto Blackout by Room Light (`Sensor.TYPE_LIGHT`):** Optional sensor-driven blackout that shuts the display off when ambient light stays below a configurable lux threshold (`0-2000 lx`) and restores it when room light rises above the turn-on threshold (with hysteresis and `1-30s` hold delay to prevent shadow flicker). Includes a live room light sensor readout and tuning sliders in Settings, the clock overlay toggle, and the LAN Web UI / REST API (`GET /api/v1/ambient/light`).
 - **Non-Root Modes:** Pure `#000000` touch-blocking overlay with minimum window brightness (`0.01f`) to preserve proximity wake, or display sleep allowing system screen timeout.
 - **Rooted LCD Backlight Off (Opt-In):** Reuses a single persistent `su` shell session (`BacklightController`) to avoid repeated superuser toast popups, probes standard Android 7 sysfs backlight nodes (`/sys/class/leds/lcd-backlight/brightness`, `/sys/class/backlight/*/brightness`, `/sys/class/leds/*backlight*/brightness`) with manual path override, and exposes a **Test Backlight Off (3s)** safety check. Restores brightness on pause, destroy, alarm ring, volume keys, and overlay double-tap.
 - **Proximity Sensor Wake:** Debounced `Sensor.TYPE_PROXIMITY` wave detection temporarily restores display brightness for `3-30` seconds (default `7` seconds) at `1%-50%` brightness before returning to blackout.

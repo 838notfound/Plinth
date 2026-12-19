@@ -8,15 +8,22 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.core.content.ContextCompat
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
@@ -26,6 +33,8 @@ import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmItem
 import com.plinth.clock.alarm.AlarmTimeCalculator
 import com.plinth.clock.alarm.StorageAudioHelper
+import com.plinth.clock.ambient.AmbientLightScale
+import com.plinth.clock.ambient.AmbientLightState
 import com.plinth.clock.ambient.AmbientScheduleEvaluator
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.calendar.CalendarRepository
@@ -34,6 +43,7 @@ import com.plinth.clock.calendar.GoogleAuthManager
 import com.plinth.clock.calendar.GoogleOAuthConfig
 import com.plinth.clock.calendar.GoogleOAuthParser
 import com.plinth.clock.calendar.GoogleSyncClient
+import com.plinth.clock.databinding.DialogAmbientLightBinding
 import com.plinth.clock.databinding.DialogOauthCredentialsBinding
 import com.plinth.clock.databinding.DialogOauthSigninBinding
 import com.plinth.clock.prefs.PlinthPrefs
@@ -49,6 +59,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private var startTimePref: Preference? = null
     private var endTimePref: Preference? = null
     private var daysPref: Preference? = null
+    private var lightTogglePref: SwitchPreferenceCompat? = null
+    private var lightThresholdsPref: Preference? = null
+    private var lightCheckNowPref: Preference? = null
     private var rootTogglePref: SwitchPreferenceCompat? = null
     private var sysfsPathPref: Preference? = null
     private var testBacklightPref: Preference? = null
@@ -62,6 +75,28 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private var webPinPref: Preference? = null
     private var storagePref: Preference? = null
     private var lastLoadedAccentKey: String? = null
+
+    private var sensorManager: SensorManager? = null
+    private var lightSensor: Sensor? = null
+    private var latestLiveLux: Float? = null
+    private var isLightListenerActive = false
+    private var activeLightDialogCallback: ((Float) -> Unit)? = null
+
+    private val settingsLightListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent?) {
+            val ev = event ?: return
+            if (ev.sensor.type != Sensor.TYPE_LIGHT || ev.values.isEmpty()) return
+            val lux = ev.values[0].coerceAtLeast(0f)
+            latestLiveLux = lux
+            AmbientLightState.recordReading(lux)
+            refreshLightSummaries()
+            activeLightDialogCallback?.invoke(lux)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+            // Not needed for room lux display.
+        }
+    }
 
     private val storagePermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -144,6 +179,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
+        setupAmbientLightPreferences()
+
         rootTogglePref = findPreference(PlinthPrefs.KEY_ROOT_BACKLIGHT_ENABLED)
         sysfsPathPref = findPreference("pref_root_sysfs_override")
         testBacklightPref = findPreference(PlinthPrefs.KEY_ROOT_TEST_BACKLIGHT)
@@ -192,6 +229,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         testBacklightPref?.setSummary(R.string.pref_summary_root_test)
         syncWidgetsFromPrefs()
         refreshDynamicSummaries()
+        startLightSensorUpdates()
         if (PlinthPrefs.isRootBacklightEnabled(requireContext())) {
             probeSysfsDisplay()
         }
@@ -199,6 +237,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     override fun onPause() {
         super.onPause()
+        stopLightSensorUpdates()
         BacklightController.cancelPendingTestTimer()
         if (BacklightController.isBacklightCurrentlyZero()) {
             BacklightController.restoreOriginalBrightness(requireContext())
@@ -258,6 +297,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         findPreference<SeekBarPreference>(PlinthPrefs.KEY_AMBIENT_WAKE_SECONDS)?.value = PlinthPrefs.getAmbientWakeSeconds(ctx)
         findPreference<SeekBarPreference>(PlinthPrefs.KEY_AMBIENT_WAKE_BRIGHTNESS)?.value = PlinthPrefs.getAmbientWakeBrightness(ctx)
         findPreference<ListPreference>(PlinthPrefs.KEY_NON_ROOT_BEHAVIOR)?.value = PlinthPrefs.getNonRootBehavior(ctx)
+        lightTogglePref?.isChecked = PlinthPrefs.isLightBlackoutEnabled(ctx)
 
         rootTogglePref?.isChecked = PlinthPrefs.isRootBacklightEnabled(ctx)
         findPreference<ListPreference>(PlinthPrefs.KEY_DEFAULT_SNOOZE_MINUTES)?.value =
@@ -307,6 +347,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         val ctx = context ?: return
         updateScheduleTimeSummaries(PlinthPrefs.use24Hour(ctx))
         daysPref?.summary = AlarmTimeCalculator.formatDaysSummary(PlinthPrefs.getAmbientDaysMask(ctx))
+        refreshLightSummaries()
         updateSysfsSummary()
         refreshCalendarSummaries()
         refreshWebServerSummaries()
@@ -612,6 +653,238 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()
+    }
+
+    private fun setupAmbientLightPreferences() {
+        val ctx = context ?: return
+        sensorManager = ctx.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        lightSensor = sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)
+
+        lightTogglePref = findPreference(PlinthPrefs.KEY_LIGHT_BLACKOUT_ENABLED)
+        lightThresholdsPref = findPreference("pref_light_threshold_config")
+        lightCheckNowPref = findPreference("pref_light_check_now")
+
+        val hasSensor = lightSensor != null
+        lightTogglePref?.isEnabled = hasSensor
+        if (!hasSensor) {
+            lightTogglePref?.summary = getString(R.string.pref_summary_light_unavailable)
+        }
+
+        lightTogglePref?.setOnPreferenceChangeListener { _, newValue ->
+            val enabling = newValue as? Boolean ?: false
+            if (enabling && lightSensor == null) {
+                Toast.makeText(requireContext(), R.string.clock_auto_light_unavailable, Toast.LENGTH_SHORT).show()
+                false
+            } else {
+                true
+            }
+        }
+
+        lightThresholdsPref?.setOnPreferenceClickListener {
+            showAmbientLightDialog()
+            true
+        }
+        lightCheckNowPref?.setOnPreferenceClickListener {
+            showAmbientLightDialog()
+            true
+        }
+    }
+
+    private fun startLightSensorUpdates() {
+        val sm = sensorManager ?: return
+        val sensor = lightSensor ?: return
+        if (isLightListenerActive) return
+        val cached = AmbientLightState.getCachedReading(requireContext())
+        if (latestLiveLux == null && cached.lux != null) {
+            latestLiveLux = cached.lux
+        }
+        isLightListenerActive = sm.registerListener(settingsLightListener, sensor, SensorManager.SENSOR_DELAY_UI)
+        refreshLightSummaries()
+    }
+
+    private fun stopLightSensorUpdates() {
+        activeLightDialogCallback = null
+        if (!isLightListenerActive) return
+        sensorManager?.unregisterListener(settingsLightListener)
+        isLightListenerActive = false
+    }
+
+    private fun refreshLightSummaries() {
+        val ctx = context ?: return
+        val offLux = PlinthPrefs.getLightOffLux(ctx)
+        val onLux = PlinthPrefs.getLightOnLux(ctx)
+        val delaySec = PlinthPrefs.getLightDebounceSeconds(ctx)
+        lightThresholdsPref?.summary =
+            getString(R.string.pref_summary_light_thresholds, offLux, onLux, delaySec)
+
+        if (lightSensor == null) {
+            lightCheckNowPref?.summary = getString(R.string.pref_summary_light_unavailable)
+            return
+        }
+        val lux = latestLiveLux
+        lightCheckNowPref?.summary = if (lux != null) {
+            getString(
+                R.string.pref_summary_light_live,
+                AmbientLightScale.formatLux(lux),
+                AmbientLightScale.describeLux(lux)
+            )
+        } else {
+            getString(R.string.pref_summary_light_waiting)
+        }
+    }
+
+    private fun showAmbientLightDialog() {
+        val ctx = requireContext()
+        if (lightSensor == null) {
+            Toast.makeText(ctx, R.string.clock_auto_light_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val dialogBinding = DialogAmbientLightBinding.inflate(layoutInflater)
+        val accentColor = ContextCompat.getColor(ctx, PlinthPrefs.getAccentOption(ctx).colorRes)
+        dialogBinding.lightMeterFill.setBackgroundColor(accentColor)
+        dialogBinding.btnUseCurrentOff.setTextColor(accentColor)
+        dialogBinding.btnUseCurrentOn.setTextColor(accentColor)
+
+        val maxRange = lightSensor?.maximumRange?.toInt() ?: 0
+        dialogBinding.textLightSensorNote.text = getString(R.string.light_sensor_range, maxRange)
+
+        var selectedOffLux = PlinthPrefs.getLightOffLux(ctx)
+        var selectedOnLux = PlinthPrefs.getLightOnLux(ctx).coerceAtLeast(selectedOffLux)
+        var selectedDebounce = PlinthPrefs.getLightDebounceSeconds(ctx)
+
+        dialogBinding.seekOffLux.max = AmbientLightScale.MAX_SLIDER_INDEX
+        dialogBinding.seekOnLux.max = AmbientLightScale.MAX_SLIDER_INDEX
+        dialogBinding.seekOffLux.progress = AmbientLightScale.luxToSliderIndex(selectedOffLux.toFloat())
+        dialogBinding.seekOnLux.progress = AmbientLightScale.luxToSliderIndex(selectedOnLux.toFloat())
+        dialogBinding.seekLightDebounce.progress = (selectedDebounce - 1).coerceIn(0, 29)
+
+        fun updateMeterPositions(liveLux: Float?) {
+            val trackW = dialogBinding.lightMeterTrack.width
+            if (trackW <= 0) return
+
+            val fillFrac = if (liveLux != null) AmbientLightScale.luxToFraction(liveLux) else 0f
+            dialogBinding.lightMeterFill.layoutParams = dialogBinding.lightMeterFill.layoutParams.apply {
+                width = (trackW * fillFrac).toInt().coerceIn(0, trackW)
+            }
+            val offFrac = AmbientLightScale.luxToFraction(selectedOffLux.toFloat())
+            val onFrac = AmbientLightScale.luxToFraction(selectedOnLux.toFloat())
+            val markerW = dialogBinding.lightMeterMarkerOff.width.coerceAtLeast(2)
+            dialogBinding.lightMeterMarkerOff.translationX =
+                ((trackW - markerW) * offFrac).coerceIn(0f, (trackW - markerW).toFloat())
+            dialogBinding.lightMeterMarkerOn.translationX =
+                ((trackW - markerW) * onFrac).coerceIn(0f, (trackW - markerW).toFloat())
+        }
+
+        fun renderLiveReadout(liveLux: Float?) {
+            if (liveLux != null) {
+                dialogBinding.textLiveLuxValue.text = AmbientLightScale.formatLux(liveLux)
+                dialogBinding.textLiveLuxDesc.text = AmbientLightScale.describeLux(liveLux)
+            } else {
+                dialogBinding.textLiveLuxValue.setText(R.string.light_reading_waiting)
+                dialogBinding.textLiveLuxDesc.text = ""
+            }
+            updateMeterPositions(liveLux)
+        }
+
+        fun renderLabels() {
+            dialogBinding.textOffLuxLabel.text = getString(R.string.light_off_label, selectedOffLux)
+            dialogBinding.textOnLuxLabel.text = getString(R.string.light_on_label, selectedOnLux)
+            dialogBinding.textDebounceLabel.text = getString(R.string.light_debounce_label, selectedDebounce)
+            updateMeterPositions(latestLiveLux)
+        }
+
+        dialogBinding.seekOffLux.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                selectedOffLux = AmbientLightScale.sliderIndexToLux(progress)
+                if (selectedOnLux < selectedOffLux) {
+                    selectedOnLux = selectedOffLux
+                    dialogBinding.seekOnLux.progress = AmbientLightScale.luxToSliderIndex(selectedOnLux.toFloat())
+                }
+                renderLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        dialogBinding.seekOnLux.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                selectedOnLux = AmbientLightScale.sliderIndexToLux(progress)
+                if (selectedOnLux < selectedOffLux) {
+                    selectedOffLux = selectedOnLux
+                    dialogBinding.seekOffLux.progress = AmbientLightScale.luxToSliderIndex(selectedOffLux.toFloat())
+                }
+                renderLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        dialogBinding.seekLightDebounce.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                selectedDebounce = (progress + 1).coerceIn(1, 30)
+                renderLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+
+        dialogBinding.btnUseCurrentOff.setOnClickListener {
+            val lux = latestLiveLux ?: return@setOnClickListener
+            val idx = AmbientLightScale.luxToSliderIndex(lux)
+            selectedOffLux = AmbientLightScale.sliderIndexToLux(idx)
+            dialogBinding.seekOffLux.progress = idx
+            if (selectedOnLux < selectedOffLux) {
+                selectedOnLux = selectedOffLux
+                dialogBinding.seekOnLux.progress = idx
+            }
+            renderLabels()
+        }
+
+        dialogBinding.btnUseCurrentOn.setOnClickListener {
+            val lux = latestLiveLux ?: return@setOnClickListener
+            val idx = AmbientLightScale.luxToSliderIndex(lux)
+            selectedOnLux = AmbientLightScale.sliderIndexToLux(idx)
+            dialogBinding.seekOnLux.progress = idx
+            if (selectedOffLux > selectedOnLux) {
+                selectedOffLux = selectedOnLux
+                dialogBinding.seekOffLux.progress = idx
+            }
+            renderLabels()
+        }
+
+        renderLabels()
+        renderLiveReadout(latestLiveLux)
+        dialogBinding.lightMeterTrack.post { updateMeterPositions(latestLiveLux) }
+
+        activeLightDialogCallback = { liveLux ->
+            if (isAdded) {
+                renderLiveReadout(liveLux)
+            }
+        }
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle(R.string.light_dialog_title)
+            .setView(dialogBinding.root)
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                PlinthPrefs.setLightOffLux(ctx, selectedOffLux)
+                PlinthPrefs.setLightOnLux(ctx, selectedOnLux.coerceAtLeast(selectedOffLux))
+                PlinthPrefs.setLightDebounceSeconds(ctx, selectedDebounce)
+                refreshLightSummaries()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .create()
+
+        dialog.setOnDismissListener {
+            activeLightDialogCallback = null
+        }
+        dialog.show()
     }
 
     private fun verifyRootOnEnable() {

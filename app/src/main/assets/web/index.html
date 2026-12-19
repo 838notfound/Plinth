@@ -313,6 +313,51 @@
     font-size: 14px;
   }
   .cal-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  .light-meter-box {
+    background: #303030;
+    border: 1px solid var(--divider);
+    border-radius: 2px;
+    padding: 12px 14px;
+    margin-top: 12px;
+  }
+  .light-live-row {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+  }
+  .light-live-value {
+    font-size: 26px;
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
+  }
+  .light-track {
+    position: relative;
+    height: 12px;
+    background: #212121;
+    margin-top: 10px;
+    overflow: hidden;
+  }
+  .light-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .light-marker-off, .light-marker-on {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    transform: translateX(-1px);
+  }
+  .light-marker-off { background: #E57373; }
+  .light-marker-on { background: #FFFFFF; }
 </style>
 </head>
 <body>
@@ -618,6 +663,58 @@
     </div>
 
     <div class="panel">
+      <h2>Auto Light Blackout (Light Sensor)</h2>
+      <div class="setting-row">
+        <div>
+          <div class="setting-title">Enable auto blackout by room light</div>
+          <div class="setting-desc" id="set-light-sensor-availability">Shut display off in darkness and turn back on when light returns</div>
+        </div>
+        <label class="switch"><input id="set-light-enabled" type="checkbox"><span class="slider"></span></label>
+      </div>
+
+      <div class="light-meter-box">
+        <div class="setting-desc" style="text-transform:uppercase;letter-spacing:0.08em;font-size:11px;">Live room light reading</div>
+        <div class="light-live-row">
+          <div class="light-live-value" id="light-live-value">-- lx</div>
+          <div class="setting-desc" id="light-live-desc" style="margin:0;font-size:13px;color:var(--text2);">Tap Check Light Level to read phone sensor</div>
+        </div>
+        <div class="light-track">
+          <div class="light-fill" id="light-meter-fill"></div>
+          <div class="light-marker-off" id="light-marker-off"></div>
+          <div class="light-marker-on" id="light-marker-on"></div>
+        </div>
+        <div class="inline-row" style="justify-content:space-between;align-items:center;">
+          <div class="setting-desc" id="light-sensor-note">Red marker: turn off · White marker: turn on</div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="outlined" id="btn-light-check" onclick="checkRoomLight(false)">Check Light Level</button>
+            <button type="button" class="outlined" id="btn-light-watch" onclick="toggleLightWatch()">Live Watch: Off</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-row" style="margin-top:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label for="set-light-off" style="margin:0;">Turn off below: <span id="set-light-off-val">5</span> lx</label>
+          <button type="button" class="flat" style="padding:4px 8px;font-size:11px;" onclick="useCurrentLux('off')">Use Current</button>
+        </div>
+        <input id="set-light-off" type="range" min="0" max="87" value="5" oninput="onLightSliderChange('off')">
+      </div>
+
+      <div class="form-row">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label for="set-light-on" style="margin:0;">Turn on above: <span id="set-light-on-val">15</span> lx</label>
+          <button type="button" class="flat" style="padding:4px 8px;font-size:11px;" onclick="useCurrentLux('on')">Use Current</button>
+        </div>
+        <input id="set-light-on" type="range" min="0" max="87" value="15" oninput="onLightSliderChange('on')">
+      </div>
+
+      <div class="form-row" style="margin-bottom:0;">
+        <label for="set-light-debounce">Hold delay: <span id="set-light-debounce-val">3</span> s</label>
+        <input id="set-light-debounce" type="range" min="1" max="30" value="3" oninput="document.getElementById('set-light-debounce-val').textContent=this.value">
+      </div>
+    </div>
+
+    <div class="panel">
       <h2>Root Hardware Control (LCD Backlight)</h2>
       <div class="setting-row">
         <div>
@@ -702,6 +799,67 @@ let editingId = null;
 let editMask = 0;
 let editAmbientMask = 127;
 let pendingOAuthSessionId = "";
+let lastSampledLux = null;
+let lightWatchTimer = null;
+
+const LUX_STEPS = (function () {
+  const arr = [];
+  for (let v = 0; v <= 20; v++) arr.push(v);
+  for (let v = 22; v <= 50; v += 2) arr.push(v);
+  for (let v = 55; v <= 100; v += 5) arr.push(v);
+  for (let v = 110; v <= 200; v += 10) arr.push(v);
+  for (let v = 225; v <= 500; v += 25) arr.push(v);
+  for (let v = 550; v <= 1000; v += 50) arr.push(v);
+  for (let v = 1100; v <= 2000; v += 100) arr.push(v);
+  return arr;
+})();
+
+function luxToSliderIndex(lux) {
+  const safe = Math.max(0, Number(lux) || 0);
+  let best = 0;
+  let bestDiff = Math.abs(LUX_STEPS[0] - safe);
+  for (let i = 1; i < LUX_STEPS.length; i++) {
+    const d = Math.abs(LUX_STEPS[i] - safe);
+    if (d < bestDiff) { bestDiff = d; best = i; }
+  }
+  return best;
+}
+
+function sliderIndexToLux(idx) {
+  const safe = Math.max(0, Math.min(LUX_STEPS.length - 1, Number(idx) || 0));
+  return LUX_STEPS[safe];
+}
+
+function luxToPercent(lux) {
+  const safe = Math.max(0, Number(lux) || 0);
+  if (safe <= 0) return 0;
+  if (safe >= LUX_STEPS[LUX_STEPS.length - 1]) return 100;
+  const last = LUX_STEPS.length - 1;
+  for (let i = 0; i < last; i++) {
+    const lo = LUX_STEPS[i];
+    const hi = LUX_STEPS[i + 1];
+    if (safe >= lo && safe <= hi) {
+      const f = hi > lo ? (safe - lo) / (hi - lo) : 0;
+      return ((i + f) / last) * 100;
+    }
+  }
+  return 100;
+}
+
+function formatLuxValue(lux) {
+  const safe = Math.max(0, Number(lux) || 0);
+  if (safe < 10 && Math.abs(safe - Math.round(safe)) >= 0.05) return safe.toFixed(1) + " lx";
+  return Math.round(safe) + " lx";
+}
+
+function stopLightWatch() {
+  if (lightWatchTimer) {
+    clearInterval(lightWatchTimer);
+    lightWatchTimer = null;
+  }
+  const btn = document.getElementById("btn-light-watch");
+  if (btn) btn.textContent = "Live Watch: Off";
+}
 
 function getPin() { return localStorage.getItem("plinth_pin") || ""; }
 function savePin() {
@@ -743,6 +901,7 @@ function showInfo(msg) {
 
 function switchTab(name) {
   activeTab = name;
+  if (name !== "settings") stopLightWatch();
   ["alarms", "calendar", "settings"].forEach(t => {
     document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
     document.getElementById("tab-btn-" + t).classList.toggle("active", t === name);
@@ -1233,6 +1392,22 @@ function applySettingsToForm(s) {
   document.getElementById("set-amb-wake-bri-val").textContent = s.ambient.wakeBrightness;
   document.getElementById("set-non-root").value = s.ambient.nonRootBehavior;
 
+  const lb = s.lightBlackout || { enabled: false, turnOffLux: 5, turnOnLux: 15, debounceSeconds: 3, sensorAvailable: true };
+  document.getElementById("set-light-enabled").checked = !!lb.enabled;
+  document.getElementById("set-light-enabled").disabled = !lb.sensorAvailable;
+  document.getElementById("set-light-sensor-availability").textContent = lb.sensorAvailable
+    ? "Shut display off in darkness and turn back on when light returns"
+    : "No ambient light sensor detected on this device";
+  const offSlider = document.getElementById("set-light-off");
+  const onSlider = document.getElementById("set-light-on");
+  offSlider.max = String(LUX_STEPS.length - 1);
+  onSlider.max = String(LUX_STEPS.length - 1);
+  offSlider.value = String(luxToSliderIndex(lb.turnOffLux));
+  onSlider.value = String(luxToSliderIndex(Math.max(lb.turnOffLux, lb.turnOnLux)));
+  document.getElementById("set-light-debounce").value = String(lb.debounceSeconds || 3);
+  document.getElementById("set-light-debounce-val").textContent = String(lb.debounceSeconds || 3);
+  renderLightThresholdLabels();
+
   document.getElementById("set-root-enabled").checked = !!s.root.enabled;
   document.getElementById("set-root-override").value = s.root.sysfsPathOverride || "";
   document.getElementById("set-root-sysfs-summary").textContent = s.root.detectedSysfsPath
@@ -1252,10 +1427,92 @@ function applySettingsToForm(s) {
   document.getElementById("set-web-pin").value = "";
 }
 
+function renderLightThresholdLabels() {
+  const offLux = sliderIndexToLux(document.getElementById("set-light-off").value);
+  const onLux = sliderIndexToLux(document.getElementById("set-light-on").value);
+  document.getElementById("set-light-off-val").textContent = String(offLux);
+  document.getElementById("set-light-on-val").textContent = String(onLux);
+  document.getElementById("light-marker-off").style.left = luxToPercent(offLux) + "%";
+  document.getElementById("light-marker-on").style.left = luxToPercent(onLux) + "%";
+  document.getElementById("light-meter-fill").style.width =
+    (lastSampledLux !== null ? luxToPercent(lastSampledLux) : 0) + "%";
+}
+
+function onLightSliderChange(which) {
+  const offEl = document.getElementById("set-light-off");
+  const onEl = document.getElementById("set-light-on");
+  let offIdx = Number(offEl.value);
+  let onIdx = Number(onEl.value);
+  if (which === "off" && onIdx < offIdx) {
+    onIdx = offIdx;
+    onEl.value = String(onIdx);
+  } else if (which === "on" && onIdx < offIdx) {
+    offIdx = onIdx;
+    offEl.value = String(offIdx);
+  }
+  renderLightThresholdLabels();
+}
+
+function useCurrentLux(which) {
+  if (lastSampledLux === null) {
+    showError("Check room light level first so Plinth has a sensor reading.");
+    return;
+  }
+  showError("");
+  const idx = luxToSliderIndex(lastSampledLux);
+  if (which === "off") {
+    document.getElementById("set-light-off").value = String(idx);
+    onLightSliderChange("off");
+  } else {
+    document.getElementById("set-light-on").value = String(idx);
+    onLightSliderChange("on");
+  }
+}
+
+async function checkRoomLight(silent) {
+  try {
+    if (!silent) showError("");
+    const res = await api("/api/v1/ambient/light");
+    if (!res.sensorAvailable) {
+      lastSampledLux = null;
+      document.getElementById("light-live-value").textContent = "N/A";
+      document.getElementById("light-live-desc").textContent = "No ambient light sensor detected";
+      renderLightThresholdLabels();
+      return;
+    }
+    if (res.lux === null || res.lux === undefined) {
+      document.getElementById("light-live-value").textContent = "-- lx";
+      document.getElementById("light-live-desc").textContent = res.description || "Waiting for sensor reading";
+      return;
+    }
+    lastSampledLux = Number(res.lux);
+    document.getElementById("light-live-value").textContent = formatLuxValue(lastSampledLux);
+    document.getElementById("light-live-desc").textContent =
+      (res.description || "") + (res.isDark ? " · Display dark state" : "");
+    document.getElementById("light-sensor-note").textContent =
+      (res.sensorName ? res.sensorName + " · " : "") + "Red marker: turn off · White marker: turn on";
+    renderLightThresholdLabels();
+  } catch (e) {
+    if (!silent) showError(e.message);
+  }
+}
+
+function toggleLightWatch() {
+  const btn = document.getElementById("btn-light-watch");
+  if (lightWatchTimer) {
+    stopLightWatch();
+  } else {
+    btn.textContent = "Live Watch: On";
+    checkRoomLight(true);
+    lightWatchTimer = setInterval(() => checkRoomLight(true), 1500);
+  }
+}
+
 async function refreshSettingsTab() {
   await refreshStatusHeader();
   const s = await api("/api/v1/settings");
   applySettingsToForm(s);
+  checkRoomLight(true);
 }
 
 async function probeRootSysfs() {
@@ -1321,6 +1578,12 @@ async function saveAllSettings() {
       wakeSeconds: Number(document.getElementById("set-amb-wake-sec").value),
       wakeBrightness: Number(document.getElementById("set-amb-wake-bri").value),
       nonRootBehavior: document.getElementById("set-non-root").value
+    },
+    lightBlackout: {
+      enabled: document.getElementById("set-light-enabled").checked,
+      turnOffLux: sliderIndexToLux(document.getElementById("set-light-off").value),
+      turnOnLux: sliderIndexToLux(document.getElementById("set-light-on").value),
+      debounceSeconds: Number(document.getElementById("set-light-debounce").value)
     },
     root: {
       enabled: document.getElementById("set-root-enabled").checked,

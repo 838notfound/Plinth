@@ -3,6 +3,7 @@ package com.plinth.clock.server
 import android.content.Context
 import com.plinth.clock.alarm.AlarmItem
 import com.plinth.clock.alarm.StorageAudioHelper
+import com.plinth.clock.ambient.AmbientLightState
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.prefs.ClockFontOption
 import com.plinth.clock.prefs.PlinthPrefs
@@ -32,6 +33,11 @@ data class PlinthSettingsSnapshot(
     val ambientWakeSeconds: Int,
     val ambientWakeBrightness: Int,
     val nonRootBehavior: String,
+    val lightBlackoutEnabled: Boolean,
+    val lightOffLux: Int,
+    val lightOnLux: Int,
+    val lightDebounceSeconds: Int,
+    val lightSensorAvailable: Boolean,
     val rootEnabled: Boolean,
     val rootSysfsPathOverride: String,
     val detectedSysfsPath: String?,
@@ -111,6 +117,16 @@ object SettingsApiCodec {
                 }
             )
             put(
+                "lightBlackout",
+                JSONObject().apply {
+                    put("enabled", s.lightBlackoutEnabled)
+                    put("turnOffLux", s.lightOffLux)
+                    put("turnOnLux", s.lightOnLux)
+                    put("debounceSeconds", s.lightDebounceSeconds)
+                    put("sensorAvailable", s.lightSensorAvailable)
+                }
+            )
+            put(
                 "root",
                 JSONObject().apply {
                     put("enabled", s.rootEnabled)
@@ -155,6 +171,7 @@ object SettingsApiCodec {
         val clockObj = rootObj.optJSONObject("clock")
         val calObj = rootObj.optJSONObject("calendar")
         val ambientObj = rootObj.optJSONObject("ambient")
+        val lightObj = rootObj.optJSONObject("lightBlackout")
         val rootHwObj = rootObj.optJSONObject("root")
         val alarmsObj = rootObj.optJSONObject("alarms")
         val webObj = rootObj.optJSONObject("webServer")
@@ -273,6 +290,39 @@ object SettingsApiCodec {
             current.nonRootBehavior
         }
 
+        // Auto ambient light blackout
+        val lightBlackoutEnabled = lightObj?.optBooleanOrNull("enabled") ?: current.lightBlackoutEnabled
+        val lightOffLux = if (lightObj != null && lightObj.has("turnOffLux")) {
+            val v = lightObj.optInt("turnOffLux", -1)
+            if (v !in 0..2000) {
+                return Result.failure(IllegalArgumentException("'lightBlackout.turnOffLux' must be 0..2000"))
+            }
+            v
+        } else {
+            current.lightOffLux
+        }
+        val lightOnLux = if (lightObj != null && lightObj.has("turnOnLux")) {
+            val v = lightObj.optInt("turnOnLux", -1)
+            if (v !in 0..5000) {
+                return Result.failure(IllegalArgumentException("'lightBlackout.turnOnLux' must be 0..5000"))
+            }
+            v
+        } else {
+            current.lightOnLux
+        }
+        if (lightOnLux < lightOffLux) {
+            return Result.failure(IllegalArgumentException("'lightBlackout.turnOnLux' must be >= 'turnOffLux'"))
+        }
+        val lightDebounceSeconds = if (lightObj != null && lightObj.has("debounceSeconds")) {
+            val v = lightObj.optInt("debounceSeconds", -1)
+            if (v !in 1..30) {
+                return Result.failure(IllegalArgumentException("'lightBlackout.debounceSeconds' must be 1..30"))
+            }
+            v
+        } else {
+            current.lightDebounceSeconds
+        }
+
         // Root hardware control
         val rootEnabled = rootHwObj?.optBooleanOrNull("enabled") ?: current.rootEnabled
         val rootSysfsPathOverride = if (rootHwObj != null && rootHwObj.has("sysfsPathOverride")) {
@@ -332,6 +382,10 @@ object SettingsApiCodec {
             ambientWakeSeconds = ambientWakeSeconds,
             ambientWakeBrightness = ambientWakeBrightness,
             nonRootBehavior = nonRootBehavior,
+            lightBlackoutEnabled = lightBlackoutEnabled,
+            lightOffLux = lightOffLux,
+            lightOnLux = lightOnLux,
+            lightDebounceSeconds = lightDebounceSeconds,
             rootEnabled = rootEnabled,
             rootSysfsPathOverride = rootSysfsPathOverride,
             defaultSnoozeMinutes = defaultSnoozeMinutes,
@@ -387,6 +441,11 @@ object SettingsApiCodec {
             ambientWakeSeconds = PlinthPrefs.getAmbientWakeSeconds(context),
             ambientWakeBrightness = PlinthPrefs.getAmbientWakeBrightness(context),
             nonRootBehavior = PlinthPrefs.getNonRootBehavior(context),
+            lightBlackoutEnabled = PlinthPrefs.isLightBlackoutEnabled(context),
+            lightOffLux = PlinthPrefs.getLightOffLux(context),
+            lightOnLux = PlinthPrefs.getLightOnLux(context),
+            lightDebounceSeconds = PlinthPrefs.getLightDebounceSeconds(context),
+            lightSensorAvailable = AmbientLightState.isSensorAvailable(context),
             rootEnabled = PlinthPrefs.isRootBacklightEnabled(context),
             rootSysfsPathOverride = PlinthPrefs.getRootSysfsPath(context),
             detectedSysfsPath = detectedSysfsPath,
@@ -426,6 +485,11 @@ object SettingsApiCodec {
         PlinthPrefs.setAmbientWakeSeconds(context, s.ambientWakeSeconds)
         PlinthPrefs.setAmbientWakeBrightness(context, s.ambientWakeBrightness)
         PlinthPrefs.setNonRootBehavior(context, s.nonRootBehavior)
+
+        PlinthPrefs.setLightBlackoutEnabled(context, s.lightBlackoutEnabled)
+        PlinthPrefs.setLightOffLux(context, s.lightOffLux)
+        PlinthPrefs.setLightOnLux(context, s.lightOnLux.coerceAtLeast(s.lightOffLux))
+        PlinthPrefs.setLightDebounceSeconds(context, s.lightDebounceSeconds)
 
         PlinthPrefs.setRootBacklightEnabled(context, s.rootEnabled)
         PlinthPrefs.setRootSysfsPath(context, s.rootSysfsPathOverride)

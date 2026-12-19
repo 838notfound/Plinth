@@ -11,9 +11,11 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 data class SuCommandResult(
@@ -45,6 +47,10 @@ object BacklightController {
     private val readerExecutor by lazy { Executors.newSingleThreadExecutor() }
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val commandSeq = AtomicLong(0L)
+    private val fadeGeneration = AtomicLong(0L)
+
+    @Volatile
+    private var fadeCancelLatch: CountDownLatch? = null
 
     // Persistent `su` process state — accessed exclusively on suExecutor.
     private var shellProcess: Process? = null
@@ -54,6 +60,12 @@ object BacklightController {
 
     @Volatile
     private var isHardwareZero = false
+
+    @Volatile
+    private var isFadeActive = false
+
+    @Volatile
+    private var currentHardwareBrightness: Int? = null
 
     @Volatile
     private var cachedOriginalBrightness: Int? = null
@@ -69,9 +81,53 @@ object BacklightController {
 
     fun isBacklightCurrentlyZero(): Boolean = isHardwareZero
 
+    fun isBacklightDimmedOrFading(): Boolean = isHardwareZero || isFadeActive
+
     fun getCachedDetectedPath(): String? = activeSysfsPath
 
     fun getCachedMaxBrightness(): Int = activeMaxBrightness
+
+    /**
+     * Generates a smooth perceptually curved sequence of integer sysfs brightness steps
+     * from [startValue] to [endValue], deduplicated while always ending on [endValue].
+     */
+    internal fun computeFadeSteps(startValue: Int, endValue: Int, stepCount: Int = 14): List<Int> {
+        val safeStart = startValue.coerceAtLeast(0)
+        val safeEnd = endValue.coerceAtLeast(0)
+        if (safeStart == safeEnd) return listOf(safeEnd)
+        val totalSteps = stepCount.coerceAtLeast(1)
+        val result = ArrayList<Int>(totalSteps)
+        var lastWritten = safeStart
+        for (i in 1..totalSteps) {
+            val t = i.toFloat() / totalSteps.toFloat()
+            val eased = if (safeEnd < safeStart) {
+                // Smooth perceptual fade-out (drop brighter range quickly, linger gently at dim end).
+                1f - (1f - t).pow(1.8f)
+            } else {
+                // Smooth perceptual fade-in (rise gently from 0 before brightening).
+                t.pow(1.8f)
+            }
+            val value = if (i == totalSteps) {
+                safeEnd
+            } else {
+                (safeStart + (safeEnd - safeStart) * eased).roundToInt()
+            }
+            if (value != lastWritten || i == totalSteps) {
+                result.add(value)
+                lastWritten = value
+            }
+        }
+        if (result.isEmpty() || result.last() != safeEnd) {
+            result.add(safeEnd)
+        }
+        return result
+    }
+
+    private fun cancelOngoingFade(): Long {
+        val nextGen = fadeGeneration.incrementAndGet()
+        fadeCancelLatch?.countDown()
+        return nextGen
+    }
 
     fun safeRestoreValue(cachedOriginal: Int?, maxBrightness: Int): Int {
         val validMax = maxBrightness.coerceAtLeast(1)
@@ -134,17 +190,25 @@ object BacklightController {
         }
     }
 
-    fun turnBacklightOff(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
+    fun turnBacklightOff(
+        context: Context,
+        animate: Boolean = false,
+        durationMs: Long = 550L,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
+        val myGen = cancelOngoingFade()
         suExecutor.execute {
+            if (fadeGeneration.get() != myGen) return@execute
             val probe = probeSync(appContext, forceRetry = false)
+            if (fadeGeneration.get() != myGen) return@execute
             if (!probe.rootAvailable || probe.detectedPath.isNullOrBlank()) {
                 mainHandler.post { onComplete?.invoke(false) }
                 return@execute
             }
 
             // Never overwrite a valid non-zero original brightness if already dimmed to 0.
-            if (!isHardwareZero) {
+            if (!isHardwareZero && !isFadeActive) {
                 val readValue = probe.currentBrightness
                 if (readValue != null && readValue > 0) {
                     cachedOriginalBrightness = readValue
@@ -155,26 +219,45 @@ object BacklightController {
                 }
             }
 
-            activeSysfsPath = probe.detectedPath
+            val path = probe.detectedPath
+            activeSysfsPath = path
             activeMaxBrightness = probe.maxBrightness
+            PlinthPrefs.setBacklightForcedZero(appContext, true, cachedOriginalBrightness)
 
-            val written = writeBrightnessSync(probe.detectedPath, 0)
-            if (written) {
-                isHardwareZero = true
-                PlinthPrefs.setBacklightForcedZero(appContext, true, cachedOriginalBrightness)
+            val startVal = currentHardwareBrightness
+                ?: probe.currentBrightness
+                ?: cachedOriginalBrightness
+                ?: safeRestoreValue(null, probe.maxBrightness)
+
+            val written = if (animate && durationMs > 0L && startVal > 0) {
+                fadeBrightnessSync(path, startVal, 0, durationMs, myGen)
+            } else {
+                writeBrightnessSync(path, 0).also { if (it) currentHardwareBrightness = 0 }
             }
-            mainHandler.post { onComplete?.invoke(written) }
+
+            if (fadeGeneration.get() == myGen) {
+                if (written) {
+                    isHardwareZero = true
+                    currentHardwareBrightness = 0
+                }
+                mainHandler.post { onComplete?.invoke(written) }
+            }
         }
     }
 
     fun setWakeBrightness(
         context: Context,
         wakePercent: Int,
+        animate: Boolean = false,
+        durationMs: Long = 450L,
         onComplete: ((Boolean) -> Unit)? = null
     ) {
         val appContext = context.applicationContext
+        val myGen = cancelOngoingFade()
         suExecutor.execute {
+            if (fadeGeneration.get() != myGen) return@execute
             val path = resolvePathSync(appContext, forceRetry = false)
+            if (fadeGeneration.get() != myGen) return@execute
             if (path == null) {
                 mainHandler.post { onComplete?.invoke(false) }
                 return@execute
@@ -184,20 +267,43 @@ object BacklightController {
             activeSysfsPath = path
 
             val targetValue = computeWakeBrightnessValue(wakePercent, max)
-            val written = writeBrightnessSync(path, targetValue)
-            if (written) {
+            val startVal = currentHardwareBrightness ?: if (isHardwareZero) 0 else targetValue
+            val written = if (animate && durationMs > 0L && startVal != targetValue) {
                 isHardwareZero = false
+                fadeBrightnessSync(path, startVal, targetValue, durationMs, myGen)
+            } else {
+                writeBrightnessSync(path, targetValue).also {
+                    if (it) {
+                        currentHardwareBrightness = targetValue
+                        isHardwareZero = false
+                    }
+                }
             }
-            mainHandler.post { onComplete?.invoke(written) }
+            if (fadeGeneration.get() == myGen) {
+                if (written) {
+                    isHardwareZero = false
+                    currentHardwareBrightness = targetValue
+                }
+                mainHandler.post { onComplete?.invoke(written) }
+            }
         }
     }
 
-    fun restoreOriginalBrightness(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
+    fun restoreOriginalBrightness(
+        context: Context,
+        animate: Boolean = false,
+        durationMs: Long = 450L,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         cancelPendingTestTimer()
+        val myGen = cancelOngoingFade()
         suExecutor.execute {
-            val ok = restoreSync(appContext)
-            mainHandler.post { onComplete?.invoke(ok) }
+            if (fadeGeneration.get() != myGen) return@execute
+            val ok = restoreSync(appContext, animate = animate, durationMs = durationMs, myGen = myGen)
+            if (fadeGeneration.get() == myGen) {
+                mainHandler.post { onComplete?.invoke(ok) }
+            }
         }
     }
 
@@ -209,21 +315,24 @@ object BacklightController {
         val appContext = context.applicationContext
         if (!PlinthPrefs.isRootBacklightEnabled(appContext) &&
             !isHardwareZero &&
+            !isFadeActive &&
             !PlinthPrefs.isBacklightForcedZero(appContext)
         ) {
             return
         }
         cancelPendingTestTimer()
+        val myGen = cancelOngoingFade()
         suExecutor.execute {
-            restoreSync(appContext)
+            restoreSync(appContext, animate = false, durationMs = 0L, myGen = myGen)
         }
     }
 
     fun restoreIfStuckZeroOnStartup(context: Context) {
         val appContext = context.applicationContext
         if (!PlinthPrefs.isBacklightForcedZero(appContext)) return
+        val myGen = cancelOngoingFade()
         suExecutor.execute {
-            restoreSync(appContext)
+            restoreSync(appContext, animate = false, durationMs = 0L, myGen = myGen)
         }
     }
 
@@ -283,18 +392,74 @@ object BacklightController {
         activeTestRunnable = null
     }
 
-    private fun restoreSync(appContext: Context): Boolean {
+    private fun restoreSync(
+        appContext: Context,
+        animate: Boolean,
+        durationMs: Long,
+        myGen: Long
+    ): Boolean {
         val path = resolvePathSync(appContext, forceRetry = false) ?: return false
         val max = activeMaxBrightness.takeIf { activeSysfsPath == path && it > 0 }
             ?: readMaxBrightnessSync(path).also { activeMaxBrightness = it }
         val cached = cachedOriginalBrightness
             ?: PlinthPrefs.getLastCachedBrightness(appContext).takeIf { it > 0 }
         val restoreVal = safeRestoreValue(cached, max)
-        val ok = writeBrightnessSync(path, restoreVal)
-        isHardwareZero = false
-        cachedOriginalBrightness = null
-        PlinthPrefs.setBacklightForcedZero(appContext, false)
+        val startVal = currentHardwareBrightness ?: if (isHardwareZero) 0 else restoreVal
+        val ok = if (animate && durationMs > 0L && startVal != restoreVal) {
+            isHardwareZero = false
+            fadeBrightnessSync(path, startVal, restoreVal, durationMs, myGen)
+        } else {
+            writeBrightnessSync(path, restoreVal).also { if (it) currentHardwareBrightness = restoreVal }
+        }
+        if (fadeGeneration.get() == myGen) {
+            isHardwareZero = false
+            currentHardwareBrightness = restoreVal
+            cachedOriginalBrightness = null
+            PlinthPrefs.setBacklightForcedZero(appContext, false)
+        }
         return ok
+    }
+
+    private fun fadeBrightnessSync(
+        path: String,
+        startValue: Int,
+        endValue: Int,
+        durationMs: Long,
+        myGen: Long
+    ): Boolean {
+        val steps = computeFadeSteps(startValue, endValue)
+        if (steps.isEmpty()) return true
+        val stepDelayMs = (durationMs / steps.size.coerceAtLeast(1)).coerceIn(10L, 60L)
+        val cancelLatch = CountDownLatch(1)
+        fadeCancelLatch = cancelLatch
+        isFadeActive = true
+        var lastOk = true
+        try {
+            for (i in steps.indices) {
+                if (fadeGeneration.get() != myGen) return false
+                val value = steps[i]
+                lastOk = writeBrightnessSync(path, value)
+                if (!lastOk) return false
+                currentHardwareBrightness = value
+                if (i < steps.lastIndex) {
+                    val cancelled = try {
+                        cancelLatch.await(stepDelayMs, TimeUnit.MILLISECONDS)
+                    } catch (_: InterruptedException) {
+                        Thread.currentThread().interrupt()
+                        true
+                    }
+                    if (cancelled || fadeGeneration.get() != myGen) return false
+                }
+            }
+            return lastOk
+        } finally {
+            if (fadeCancelLatch === cancelLatch) {
+                fadeCancelLatch = null
+            }
+            if (fadeGeneration.get() == myGen) {
+                isFadeActive = false
+            }
+        }
     }
 
     /**
