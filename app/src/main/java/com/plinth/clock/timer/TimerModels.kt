@@ -41,6 +41,12 @@ data class PomodoroSegment(
     val label: String
 )
 
+data class PauseInterval(
+    val pausedAtMillis: Long,
+    val resumedAtMillis: Long?,
+    val durationSeconds: Int
+)
+
 data class TimerSessionRecord(
     val id: String,
     val kind: String,
@@ -48,9 +54,16 @@ data class TimerSessionRecord(
     val label: String,
     val plannedDurationSeconds: Int,
     val actualDurationSeconds: Int,
+    val elapsedWallSeconds: Int = actualDurationSeconds,
     val startedAtMillis: Long,
     val endedAtMillis: Long,
     val outcome: String,
+    val skipped: Boolean = outcome == "skipped",
+    val skippedAtSeconds: Int? = if (outcome == "skipped") actualDurationSeconds else null,
+    val remainingSecondsAtEnd: Int = if (outcome == "completed") 0 else (plannedDurationSeconds - actualDurationSeconds).coerceAtLeast(0),
+    val pauseCount: Int = 0,
+    val totalPausedSeconds: Int = 0,
+    val pauses: List<PauseInterval> = emptyList(),
     val scheduleId: String = "",
     val segmentIndex: Int = 0,
     val totalSegments: Int = 1

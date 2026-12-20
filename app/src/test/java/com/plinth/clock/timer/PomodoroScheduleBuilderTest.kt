@@ -81,4 +81,47 @@ class PomodoroScheduleBuilderTest {
         assertEquals("2h", TimerTimeFormatter.formatDurationMinutes(120))
         assertEquals("1h 30m", TimerTimeFormatter.formatDurationMinutes(90))
     }
+
+    @Test
+    fun sessionLogger_writesUnifiedSchemaV2WithPausesAndSkipDetails() {
+        val pausedSkipped = TimerSessionRecord(
+            id = "s1",
+            kind = "pomodoro",
+            phase = "focus",
+            label = "Focus 1",
+            plannedDurationSeconds = 1500,
+            actualDurationSeconds = 600,
+            elapsedWallSeconds = 720,
+            startedAtMillis = 1_000_000L,
+            endedAtMillis = 1_720_000L,
+            outcome = "skipped",
+            skipped = true,
+            skippedAtSeconds = 600,
+            remainingSecondsAtEnd = 900,
+            pauseCount = 2,
+            totalPausedSeconds = 120,
+            pauses = listOf(
+                PauseInterval(1_100_000L, 1_160_000L, 60),
+                PauseInterval(1_660_000L, null, 60)
+            ),
+            scheduleId = "sched1",
+            segmentIndex = 0,
+            totalSegments = 4
+        )
+        val raw = TimerSessionLogger.buildWrapperJsonString(listOf(pausedSkipped), 2_000_000L)
+        val root = org.json.JSONObject(raw)
+        assertEquals(2, root.getInt("schemaVersion"))
+        assertEquals(1, root.getInt("count"))
+        val item = root.getJSONArray("sessions").getJSONObject(0)
+        assertEquals(true, item.getBoolean("skipped"))
+        assertEquals(600, item.getInt("skippedAtSeconds"))
+        assertEquals(900, item.getInt("remainingSecondsAtEnd"))
+        assertEquals(720, item.getInt("elapsedWallSeconds"))
+        assertEquals(2, item.getInt("pauseCount"))
+        assertEquals(120, item.getInt("totalPausedSeconds"))
+        val pauses = item.getJSONArray("pauses")
+        assertEquals(2, pauses.length())
+        assertEquals(1_160_000L, pauses.getJSONObject(0).getLong("resumedAtMillis"))
+        assertTrue(pauses.getJSONObject(1).isNull("resumedAtMillis"))
+    }
 }

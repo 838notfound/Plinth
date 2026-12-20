@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.plinth.clock.R
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import java.util.UUID
@@ -13,6 +14,7 @@ import java.util.UUID
  * Thread-safe countdown & Pomodoro runtime engine.
  * Driven by SystemClock.elapsedRealtime() so timers never drift across pauses or page changes.
  * Runs completely independently of AlarmManager / AlarmService so alarms always take priority.
+ * Records every pause interval, pause duration, and skip timestamp into the unified JSON log.
  */
 object TimerEngine {
 
@@ -35,6 +37,11 @@ object TimerEngine {
         savedPomodoroTotalMinutes = 120
     )
     private var initializedFromPrefs = false
+
+    // Pause history for the currently active timer/Pomodoro segment (guarded by lock).
+    private val currentSegmentPauses = ArrayList<PauseInterval>()
+    private var activePauseStartedWallMs: Long? = null
+    private var activePauseStartedRealtimeMs: Long? = null
 
     private val completionRunnable = Runnable {
         val ctx = appContextRef ?: return@Runnable
@@ -127,11 +134,12 @@ object TimerEngine {
         val safeDur = durationMillis.coerceAtLeast(1_000L)
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
-        var previousToLog: TimerSessionRecord? = null
+        val previousToLog: TimerSessionRecord?
         val shouldSwitch: Boolean
 
         val snap = synchronized(lock) {
-            previousToLog = buildInterruptedRecordLocked(nowRt, nowWall, "cancelled")
+            previousToLog = buildSessionRecordLocked(nowRt, nowWall, "cancelled")
+            clearPauseTrackingLocked()
             shouldSwitch = resolveAutoSwitch(fromRemote, autoSwitchOverride, state.settings)
             val resolvedLabel = label.trim().ifBlank { "Timer" }
             state = state.copy(
@@ -184,11 +192,12 @@ object TimerEngine {
         val firstDurMs = first.durationMinutes * 60_000L
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
-        var previousToLog: TimerSessionRecord? = null
+        val previousToLog: TimerSessionRecord?
         val shouldSwitch: Boolean
 
         val snap = synchronized(lock) {
-            previousToLog = buildInterruptedRecordLocked(nowRt, nowWall, "cancelled")
+            previousToLog = buildSessionRecordLocked(nowRt, nowWall, "cancelled")
+            clearPauseTrackingLocked()
             shouldSwitch = resolveAutoSwitch(fromRemote, autoSwitchOverride, state.settings)
             val resolvedLabel = label.trim().ifBlank { first.label }
             state = state.copy(
@@ -222,10 +231,13 @@ object TimerEngine {
         ensureInitialized(context)
         val app = context.applicationContext
         val nowRt = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
         val snap = synchronized(lock) {
             if (state.status != TimerStatus.RUNNING) return state
             val remaining = state.computeRemainingMillis(nowRt)
             val elapsedThisRun = (nowRt - state.anchorRealtimeMs).coerceAtLeast(0L)
+            activePauseStartedWallMs = nowWall
+            activePauseStartedRealtimeMs = nowRt
             state = state.copy(
                 status = TimerStatus.PAUSED,
                 remainingAtAnchorMillis = remaining,
@@ -245,9 +257,11 @@ object TimerEngine {
         ensureInitialized(context)
         val app = context.applicationContext
         val nowRt = SystemClock.elapsedRealtime()
+        val nowWall = System.currentTimeMillis()
         val remaining: Long
         val snap = synchronized(lock) {
             if (state.status != TimerStatus.PAUSED) return state
+            closeOpenPauseLocked(nowRt, nowWall, resumed = true)
             remaining = state.remainingAtAnchorMillis.coerceAtLeast(1_000L)
             state = state.copy(
                 status = TimerStatus.RUNNING,
@@ -266,7 +280,7 @@ object TimerEngine {
         val app = context.applicationContext
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
-        var recordToLog: TimerSessionRecord? = null
+        val recordToLog: TimerSessionRecord?
         var nextDurationMs: Long? = null
         var completedSequence = false
 
@@ -274,7 +288,8 @@ object TimerEngine {
             if (state.status != TimerStatus.RUNNING && state.status != TimerStatus.PAUSED) {
                 return state
             }
-            recordToLog = buildInterruptedRecordLocked(nowRt, nowWall, "skipped")
+            recordToLog = buildSessionRecordLocked(nowRt, nowWall, "skipped")
+            clearPauseTrackingLocked()
             if (state.mode == TimerMode.POMODORO && state.activeSegmentIndex + 1 < state.activeTree.size) {
                 val nextIndex = state.activeSegmentIndex + 1
                 val nextSeg = state.activeTree[nextIndex]
@@ -325,10 +340,11 @@ object TimerEngine {
         val app = context.applicationContext
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
-        var recordToLog: TimerSessionRecord? = null
+        val recordToLog: TimerSessionRecord?
 
         val snap = synchronized(lock) {
-            recordToLog = buildInterruptedRecordLocked(nowRt, nowWall, "cancelled")
+            recordToLog = buildSessionRecordLocked(nowRt, nowWall, "cancelled")
+            clearPauseTrackingLocked()
             state = state.copy(
                 status = TimerStatus.IDLE,
                 label = "",
@@ -392,39 +408,24 @@ object TimerEngine {
     private fun handleSegmentCompleted(app: Context) {
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
-        var completedRecord: TimerSessionRecord? = null
-        var soundToPlay = ""
-        var volumePct = 35
-        var fallbackRaw = com.plinth.clock.R.raw.pomodoro_transition
+        val completedRecord: TimerSessionRecord?
+        val soundToPlay: String
+        val volumePct: Int
+        val fallbackRaw: Int
         var nextDurationMs: Long? = null
 
         val snap = synchronized(lock) {
             if (state.status != TimerStatus.RUNNING) return
-            val activeSeg = state.activeSegment()
-            val plannedSecs = (state.totalDurationMillis / 1000L).toInt().coerceAtLeast(1)
-            completedRecord = TimerSessionRecord(
-                id = UUID.randomUUID().toString(),
-                kind = state.mode.key,
-                phase = activeSeg?.phase?.key ?: "timer",
-                label = state.label,
-                plannedDurationSeconds = plannedSecs,
-                actualDurationSeconds = plannedSecs,
-                startedAtMillis = state.segmentStartedWallMs,
-                endedAtMillis = nowWall,
-                outcome = "completed",
-                scheduleId = state.activeScheduleId,
-                segmentIndex = state.activeSegmentIndex,
-                totalSegments = if (state.mode == TimerMode.POMODORO) state.activeTree.size else 1
-            )
+            completedRecord = buildSessionRecordLocked(nowRt, nowWall, "completed")
+            clearPauseTrackingLocked()
 
             if (state.mode == TimerMode.POMODORO && state.activeSegmentIndex + 1 < state.activeTree.size) {
-                // Seamless transition to next Pomodoro focus session or break with one peaceful chime.
                 val nextIndex = state.activeSegmentIndex + 1
                 val nextSeg = state.activeTree[nextIndex]
                 val nextDurMs = nextSeg.durationMinutes * 60_000L
                 soundToPlay = state.settings.pomodoroTransitionSoundUri
                 volumePct = state.settings.pomodoroVolumePercent
-                fallbackRaw = com.plinth.clock.R.raw.pomodoro_transition
+                fallbackRaw = R.raw.pomodoro_transition
                 val autoStart = state.settings.autoStartPomodoroBreaks || nextSeg.phase == PomodoroPhase.FOCUS
                 state = state.copy(
                     status = if (autoStart) TimerStatus.RUNNING else TimerStatus.PAUSED,
@@ -438,16 +439,19 @@ object TimerEngine {
                 )
                 if (autoStart) {
                     nextDurationMs = nextDurMs
+                } else {
+                    activePauseStartedWallMs = nowWall
+                    activePauseStartedRealtimeMs = nowRt
                 }
             } else {
                 if (state.mode == TimerMode.POMODORO) {
                     soundToPlay = state.settings.pomodoroCompleteSoundUri
                     volumePct = state.settings.pomodoroVolumePercent
-                    fallbackRaw = com.plinth.clock.R.raw.pomodoro_complete
+                    fallbackRaw = R.raw.pomodoro_complete
                 } else {
                     soundToPlay = state.settings.timerSoundUri
                     volumePct = state.settings.timerVolumePercent
-                    fallbackRaw = com.plinth.clock.R.raw.timer_chime
+                    fallbackRaw = R.raw.timer_chime
                 }
                 val doneLabel = state.label
                 state = state.copy(
@@ -469,7 +473,33 @@ object TimerEngine {
         notifyUpdated(app)
     }
 
-    private fun buildInterruptedRecordLocked(
+    private fun closeOpenPauseLocked(nowRt: Long, nowWall: Long, resumed: Boolean) {
+        val pStartWall = activePauseStartedWallMs ?: return
+        val pStartRt = activePauseStartedRealtimeMs
+        val durMs = if (pStartRt != null) {
+            (nowRt - pStartRt).coerceAtLeast(0L)
+        } else {
+            (nowWall - pStartWall).coerceAtLeast(0L)
+        }
+        val durSec = (durMs / 1000L).toInt().coerceAtLeast(0)
+        currentSegmentPauses.add(
+            PauseInterval(
+                pausedAtMillis = pStartWall,
+                resumedAtMillis = if (resumed) nowWall else null,
+                durationSeconds = durSec
+            )
+        )
+        activePauseStartedWallMs = null
+        activePauseStartedRealtimeMs = null
+    }
+
+    private fun clearPauseTrackingLocked() {
+        currentSegmentPauses.clear()
+        activePauseStartedWallMs = null
+        activePauseStartedRealtimeMs = null
+    }
+
+    private fun buildSessionRecordLocked(
         nowRt: Long,
         nowWall: Long,
         outcome: String
@@ -477,27 +507,69 @@ object TimerEngine {
         if (state.status != TimerStatus.RUNNING && state.status != TimerStatus.PAUSED) {
             return null
         }
-        val elapsedMs = if (state.status == TimerStatus.RUNNING) {
-            state.activeSegmentElapsedPausedMs + (nowRt - state.anchorRealtimeMs).coerceAtLeast(0L)
-        } else {
-            state.activeSegmentElapsedPausedMs
+
+        val plannedSeconds = (state.totalDurationMillis / 1000L).toInt().coerceAtLeast(1)
+        val activeElapsedMs = when (outcome) {
+            "completed" -> state.totalDurationMillis
+            else -> if (state.status == TimerStatus.RUNNING) {
+                state.activeSegmentElapsedPausedMs + (nowRt - state.anchorRealtimeMs).coerceAtLeast(0L)
+            } else {
+                state.activeSegmentElapsedPausedMs
+            }
         }
-        val actualSeconds = (elapsedMs / 1000L).toInt().coerceAtLeast(0)
-        if (outcome == "cancelled" && actualSeconds < 1) {
+        val actualSeconds = (activeElapsedMs / 1000L).toInt().coerceIn(0, plannedSeconds)
+
+        if (outcome == "cancelled" && actualSeconds < 1 && currentSegmentPauses.isEmpty() && activePauseStartedWallMs == null) {
             return null
         }
-        val plannedSeconds = (state.totalDurationMillis / 1000L).toInt().coerceAtLeast(1)
+
+        // Snapshot pause list without mutating open state if caller reads early.
+        val finalizedPauses = ArrayList<PauseInterval>(currentSegmentPauses.size + 1)
+        finalizedPauses.addAll(currentSegmentPauses)
+        val openStartWall = activePauseStartedWallMs
+        if (openStartWall != null) {
+            val openStartRt = activePauseStartedRealtimeMs
+            val openDurMs = if (openStartRt != null) {
+                (nowRt - openStartRt).coerceAtLeast(0L)
+            } else {
+                (nowWall - openStartWall).coerceAtLeast(0L)
+            }
+            finalizedPauses.add(
+                PauseInterval(
+                    pausedAtMillis = openStartWall,
+                    resumedAtMillis = null,
+                    durationSeconds = (openDurMs / 1000L).toInt().coerceAtLeast(0)
+                )
+            )
+        }
+
+        val totalPausedSec = finalizedPauses.sumOf { it.durationSeconds }
+        val elapsedWallSec = if (state.segmentStartedWallMs > 0L) {
+            ((nowWall - state.segmentStartedWallMs) / 1000L).toInt().coerceAtLeast(actualSeconds + totalPausedSec)
+        } else {
+            actualSeconds + totalPausedSec
+        }
+        val skipped = outcome == "skipped"
+        val remainingEnd = if (outcome == "completed") 0 else (plannedSeconds - actualSeconds).coerceAtLeast(0)
         val activeSeg = state.activeSegment()
+
         return TimerSessionRecord(
             id = UUID.randomUUID().toString(),
             kind = state.mode.key,
             phase = activeSeg?.phase?.key ?: "timer",
             label = state.label,
             plannedDurationSeconds = plannedSeconds,
-            actualDurationSeconds = actualSeconds.coerceAtMost(plannedSeconds),
+            actualDurationSeconds = actualSeconds,
+            elapsedWallSeconds = elapsedWallSec,
             startedAtMillis = state.segmentStartedWallMs,
             endedAtMillis = nowWall,
             outcome = outcome,
+            skipped = skipped,
+            skippedAtSeconds = if (skipped) actualSeconds else null,
+            remainingSecondsAtEnd = remainingEnd,
+            pauseCount = finalizedPauses.size,
+            totalPausedSeconds = totalPausedSec,
+            pauses = finalizedPauses,
             scheduleId = state.activeScheduleId,
             segmentIndex = state.activeSegmentIndex,
             totalSegments = if (state.mode == TimerMode.POMODORO) state.activeTree.size else 1

@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.0)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.1)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -631,8 +631,8 @@ All timer/Pomodoro features and automatic remote screen switching are exposed un
 | `POST /api/v1/timer/reset` | Stop/reset active countdown (logged as `"cancelled"` if elapsed >= 1s) |
 | `GET /api/v1/timer/settings` | Read timer & Pomodoro sounds, volumes, and behavior settings |
 | `PATCH /api/v1/timer/settings` | Update `timerSoundUri`, `pomodoroTransitionSoundUri`, `pomodoroCompleteSoundUri` (`""` silent, `builtin:timer_chime`, `builtin:pomodoro_transition`, `builtin:pomodoro_complete`, `content://`, `file://`, or `/...`), `timerVolumePercent` (`5..100`), `pomodoroVolumePercent` (`5..100`, default `35`), `autoSwitchOnRemoteStart`, `pauseOnAlarm`, `autoStartPomodoroBreaks` |
-| `GET /api/v1/timer/sessions` | Retrieve saved JSON session history entries (no statistics UI) |
-| `GET /api/v1/timer/sessions/export` | Download `plinth-timer-sessions.json` as an attachment |
+| `GET /api/v1/timer/sessions` | Retrieve saved JSON session history entries from the single unified `plinth-timer-sessions.json` (`schemaVersion: 2`, including `elapsedWallSeconds`, `skipped`, `skippedAtSeconds`, `remainingSecondsAtEnd`, `pauseCount`, `totalPausedSeconds`, and `pauses: [{pausedAtMillis, resumedAtMillis, durationSeconds}]`; no statistics UI) |
+| `GET /api/v1/timer/sessions/export` | Download the unified `plinth-timer-sessions.json` as an attachment |
 | `DELETE /api/v1/timer/sessions` | Clear saved session history |
 | `GET /api/v1/ui/page` | Return active Plinth display page (`"timer"`, `"clock"`, `"calendar"`, or `"media"`) |
 | `POST /api/v1/ui/page` | Switch Plinth display remotely (`{"page":"timer","wake":true}`) |

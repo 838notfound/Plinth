@@ -323,4 +323,8 @@
     <string name="timer_sound_loading">Loading sounds…</string>
     <string name="timer_duration_zero">Set at least 1 second</string>
     <string name="timer_edit_value_title">Enter %1$s</string>
+    <string name="timer_cancel_pomo_title">Cancel Pomodoro session?</string>
+    <string name="timer_cancel_pomo_msg">Stop the active Pomodoro and discard the remaining schedule? Progress and pauses so far will still be saved to the session JSON log.</string>
+    <string name="timer_cancel_pomo_confirm">Cancel session</string>
+    <string name="timer_cancel_pomo_keep">Keep going</string>
 </resources>

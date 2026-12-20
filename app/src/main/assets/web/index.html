@@ -2016,7 +2016,8 @@ function applyTimerSnapshot(t) {
   document.getElementById("timer-active-status").textContent = statusText;
   document.getElementById("timer-active-formula").textContent = t.activeFormula || "";
   document.getElementById("ui-page-current").textContent = t.currentPage || "clock";
-  document.getElementById("timer-sessions-info").textContent = (t.sessionCount || 0) + " recorded sessions";
+  document.getElementById("timer-sessions-info").textContent =
+    (t.sessionCount || 0) + " recorded sessions in unified plinth-timer-sessions.json";
 
   document.getElementById("btn-wtimer-pause").disabled = t.status !== "running";
   document.getElementById("btn-wtimer-resume").disabled = t.status !== "paused";
@@ -2095,6 +2096,12 @@ async function startPomodoroWeb() {
 }
 
 async function timerAction(action) {
+  if (action === "reset" && timerCache && timerCache.mode === "pomodoro" &&
+      (timerCache.status === "running" || timerCache.status === "paused")) {
+    if (!confirm("Cancel the active Pomodoro session? Progress and pauses so far will still be saved to plinth-timer-sessions.json.")) {
+      return;
+    }
+  }
   try {
     showError("");
     const snap = await api("/api/v1/timer/" + action, { method: "POST", body: "{}" });

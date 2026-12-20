@@ -145,7 +145,20 @@ class TimerPageController(
             TimerEngine.skipCurrent(context)
         }
         binding.btnTimerReset.setOnClickListener {
-            TimerEngine.reset(context)
+            val isRunningOrPausedPomo = currentSnapshot.mode == TimerMode.POMODORO &&
+                (currentSnapshot.status == TimerStatus.RUNNING || currentSnapshot.status == TimerStatus.PAUSED)
+            if (isRunningOrPausedPomo) {
+                AlertDialog.Builder(context)
+                    .setTitle(R.string.timer_cancel_pomo_title)
+                    .setMessage(R.string.timer_cancel_pomo_msg)
+                    .setPositiveButton(R.string.timer_cancel_pomo_confirm) { _, _ ->
+                        TimerEngine.reset(context)
+                    }
+                    .setNegativeButton(R.string.timer_cancel_pomo_keep, null)
+                    .show()
+            } else {
+                TimerEngine.reset(context)
+            }
         }
 
         // Header actions
@@ -176,6 +189,7 @@ class TimerPageController(
         if (isActive) {
             selectedSetupMode = snap.mode
         }
+        binding.timerModeTabsContainer.visibility = if (isActive) View.GONE else View.VISIBLE
         renderModeTabs()
         renderStandardInputs()
         renderSetupPanels()
