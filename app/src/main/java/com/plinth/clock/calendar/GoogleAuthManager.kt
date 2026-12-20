@@ -16,6 +16,15 @@ import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 
+data class GoogleAuthSessionData(
+    val oauthClientId: String,
+    val oauthClientSecret: String,
+    val refreshToken: String,
+    val accessToken: String,
+    val accessTokenExpiresAtMillis: Long,
+    val accountEmail: String
+)
+
 /**
  * Pure non-GMS Google OAuth 2.0 PKCE client for Desktop App credentials.
  * Supports both on-device loopback capture (http://127.0.0.1:<port>/callback)
@@ -47,6 +56,56 @@ class GoogleAuthManager(context: Context) {
         getOAuthConfig() != null && store.getSecret(KEY_REFRESH_TOKEN).isNotBlank()
 
     fun getConnectedEmail(): String = store.getPlain(KEY_ACCOUNT_EMAIL)
+
+    fun exportSessionData(): GoogleAuthSessionData? {
+        val clientId = store.getPlain(KEY_CLIENT_ID).trim()
+        val clientSecret = store.getSecret(KEY_CLIENT_SECRET).trim()
+        val refreshToken = store.getSecret(KEY_REFRESH_TOKEN).trim()
+        val accessToken = store.getSecret(KEY_ACCESS_TOKEN).trim()
+        val expiresAt = store.getLong(KEY_EXPIRES_AT_MS, 0L)
+        val email = store.getPlain(KEY_ACCOUNT_EMAIL).trim()
+        if (clientId.isEmpty() && clientSecret.isEmpty() && refreshToken.isEmpty() && accessToken.isEmpty() && email.isEmpty()) {
+            return null
+        }
+        return GoogleAuthSessionData(
+            oauthClientId = clientId,
+            oauthClientSecret = clientSecret,
+            refreshToken = refreshToken,
+            accessToken = accessToken,
+            accessTokenExpiresAtMillis = expiresAt,
+            accountEmail = email
+        )
+    }
+
+    fun importSessionData(data: GoogleAuthSessionData, replaceTokens: Boolean = true) {
+        cancelLoopbackServer()
+        if (data.oauthClientId.isNotBlank() && data.oauthClientSecret.isNotBlank()) {
+            store.putPlain(KEY_CLIENT_ID, data.oauthClientId.trim())
+            store.putSecret(KEY_CLIENT_SECRET, data.oauthClientSecret.trim())
+        }
+        if (replaceTokens) {
+            if (data.refreshToken.isNotBlank()) {
+                store.putSecret(KEY_REFRESH_TOKEN, data.refreshToken.trim())
+            } else {
+                store.removeKeys(KEY_REFRESH_TOKEN)
+            }
+            if (data.accessToken.isNotBlank()) {
+                store.putSecret(KEY_ACCESS_TOKEN, data.accessToken.trim())
+            } else {
+                store.removeKeys(KEY_ACCESS_TOKEN)
+            }
+            if (data.accessTokenExpiresAtMillis > 0L) {
+                store.putLong(KEY_EXPIRES_AT_MS, data.accessTokenExpiresAtMillis)
+            } else {
+                store.removeKeys(KEY_EXPIRES_AT_MS)
+            }
+            if (data.accountEmail.isNotBlank()) {
+                store.putPlain(KEY_ACCOUNT_EMAIL, data.accountEmail.trim())
+            } else {
+                store.removeKeys(KEY_ACCOUNT_EMAIL)
+            }
+        }
+    }
 
     fun signOut() {
         cancelLoopbackServer()

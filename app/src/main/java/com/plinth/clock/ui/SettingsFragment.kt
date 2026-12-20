@@ -43,6 +43,9 @@ import com.plinth.clock.calendar.GoogleAuthManager
 import com.plinth.clock.calendar.GoogleOAuthConfig
 import com.plinth.clock.calendar.GoogleOAuthParser
 import com.plinth.clock.calendar.GoogleSyncClient
+import com.plinth.clock.config.PlinthConfigCodec
+import com.plinth.clock.config.PlinthConfigManager
+import com.plinth.clock.config.PlinthConfigParseResult
 import com.plinth.clock.databinding.DialogAmbientLightBinding
 import com.plinth.clock.databinding.DialogOauthCredentialsBinding
 import com.plinth.clock.databinding.DialogOauthSigninBinding
@@ -53,6 +56,7 @@ import com.plinth.clock.server.SettingsApiCodec
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executors
 
 class SettingsFragment : PreferenceFragmentCompat() {
 
@@ -118,6 +122,82 @@ class SettingsFragment : PreferenceFragmentCompat() {
     private var lastDetectedPath: String? = null
     private var lastMaxBrightness: Int = 255
     private var pendingCredentialsDialogBinding: DialogOauthCredentialsBinding? = null
+    private var pendingExportIncludeAlarms: Boolean = true
+    private var pendingExportIncludeCalendar: Boolean = true
+    private val configIoExecutor = Executors.newSingleThreadExecutor()
+
+    private val exportConfigLauncher =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+            val ctx = context?.applicationContext ?: return@registerForActivityResult
+            if (uri == null) return@registerForActivityResult
+            val includeAlarms = pendingExportIncludeAlarms
+            val includeCalendar = pendingExportIncludeCalendar
+            configIoExecutor.execute {
+                val res = try {
+                    val json = PlinthConfigManager.exportConfigJson(
+                        context = ctx,
+                        includeSettings = true,
+                        includeAlarms = includeAlarms,
+                        includeCalendarSession = includeCalendar
+                    )
+                    ctx.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toString(2).toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: throw IllegalStateException("Could not open destination file")
+                    Result.success(uri.lastPathSegment ?: PlinthConfigCodec.buildDefaultFilename())
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    val uiCtx = context ?: return@runOnUiThread
+                    res.onSuccess { name ->
+                        Toast.makeText(
+                            uiCtx,
+                            getString(R.string.config_export_success, name),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            uiCtx,
+                            getString(R.string.config_export_failed, err.message ?: "Unknown error"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+
+    private val importConfigLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val ctx = context?.applicationContext ?: return@registerForActivityResult
+            if (uri == null) return@registerForActivityResult
+            configIoExecutor.execute {
+                val rawResult = try {
+                    val raw = ctx.contentResolver.openInputStream(uri)
+                        ?.bufferedReader(Charsets.UTF_8)
+                        ?.use { it.readText() }
+                        ?: throw IllegalStateException("Could not read selected file")
+                    val parsed = PlinthConfigManager.inspectConfig(ctx, raw)
+                    parsed.map { raw to it }
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    rawResult.onSuccess { (rawJson, parsed) ->
+                        showImportConfigConfirmDialog(rawJson, parsed)
+                    }.onFailure { err ->
+                        val uiCtx = context ?: return@onFailure
+                        Toast.makeText(
+                            uiCtx,
+                            getString(R.string.config_import_failed, err.message ?: "Unknown error"),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
 
     private val importJsonLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -161,6 +241,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         setupCalendarPreferences()
         setupWebServerPreferences()
         setupStoragePreference()
+        setupBackupPreferences()
 
         startTimePref = findPreference("pref_ambient_start_picker")
         endTimePref = findPreference("pref_ambient_end_picker")
@@ -1100,6 +1181,145 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
             Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
             probeSysfsDisplay()
+        }
+    }
+
+    private fun setupBackupPreferences() {
+        findPreference<Preference>("pref_config_export")?.setOnPreferenceClickListener {
+            showExportConfigDialog()
+            true
+        }
+        findPreference<Preference>("pref_config_import")?.setOnPreferenceClickListener {
+            try {
+                importConfigLauncher.launch(arrayOf("*/*"))
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(requireContext(), "No file picker found on this device", Toast.LENGTH_LONG).show()
+            }
+            true
+        }
+    }
+
+    private fun showExportConfigDialog() {
+        val ctx = requireContext()
+        val options = arrayOf(
+            getString(R.string.config_export_opt_alarms),
+            getString(R.string.config_export_opt_calendar)
+        )
+        val checked = booleanArrayOf(true, true)
+
+        AlertDialog.Builder(ctx)
+            .setTitle(R.string.config_export_dialog_title)
+            .setMultiChoiceItems(options, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.config_export_action) { _, _ ->
+                pendingExportIncludeAlarms = checked[0]
+                pendingExportIncludeCalendar = checked[1]
+                try {
+                    exportConfigLauncher.launch(PlinthConfigCodec.buildDefaultFilename())
+                } catch (_: ActivityNotFoundException) {
+                    Toast.makeText(ctx, "No file saver found on this device", Toast.LENGTH_LONG).show()
+                }
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun showImportConfigConfirmDialog(rawJson: String, parsed: PlinthConfigParseResult) {
+        val ctx = context ?: return
+        val lines = ArrayList<String>()
+        if (parsed.appVersion.isNotBlank()) {
+            lines.add("From Plinth v${parsed.appVersion}")
+        }
+        if (parsed.settingsPatch != null) {
+            lines.add("• All device settings")
+        }
+        val alarmCount = parsed.alarms?.size
+        if (alarmCount != null) {
+            lines.add("• $alarmCount alarm${if (alarmCount == 1) "" else "s"}")
+        }
+        val cal = parsed.calendarSession
+        if (cal != null && cal.hasAnyData()) {
+            val parts = ArrayList<String>()
+            if (cal.hasOAuthCredentials()) parts.add("OAuth credentials")
+            if (cal.hasSessionToken()) {
+                parts.add(if (cal.accountEmail.isNotBlank()) "session (${cal.accountEmail})" else "Google session")
+            }
+            if (cal.calendars.isNotEmpty()) {
+                parts.add("${cal.calendars.size} calendar${if (cal.calendars.size == 1) "" else "s"}")
+            }
+            if (parts.isNotEmpty()) {
+                lines.add("• Google Calendar: ${parts.joinToString(", ")}")
+            }
+        }
+
+        val builder = AlertDialog.Builder(ctx)
+            .setTitle(R.string.config_import_dialog_title)
+            .setMessage(lines.joinToString("\n"))
+            .setNegativeButton(R.string.action_cancel, null)
+
+        if (alarmCount != null) {
+            builder.setPositiveButton(R.string.config_import_replace_btn) { _, _ ->
+                executeImportConfig(rawJson, PlinthConfigCodec.IMPORT_MODE_REPLACE, hasAlarms = true)
+            }
+            builder.setNeutralButton(R.string.config_import_merge_btn) { _, _ ->
+                executeImportConfig(rawJson, PlinthConfigCodec.IMPORT_MODE_MERGE, hasAlarms = true)
+            }
+        } else {
+            builder.setPositiveButton(R.string.action_ok) { _, _ ->
+                executeImportConfig(rawJson, PlinthConfigCodec.IMPORT_MODE_REPLACE, hasAlarms = false)
+            }
+        }
+        builder.show()
+    }
+
+    private fun executeImportConfig(rawJson: String, mode: String, hasAlarms: Boolean) {
+        val ctx = context?.applicationContext ?: return
+        configIoExecutor.execute {
+            val res = PlinthConfigManager.importConfigBlocking(
+                context = ctx,
+                rawJson = rawJson,
+                modeOverride = mode,
+                triggerCalendarSync = true
+            )
+            activity?.runOnUiThread {
+                if (!isAdded) return@runOnUiThread
+                val uiCtx = context ?: return@runOnUiThread
+                res.onSuccess { summary ->
+                    val parts = ArrayList<String>()
+                    if (summary.settingsRestored) parts.add("settings")
+                    if (hasAlarms) {
+                        parts.add("${summary.alarmsImported} alarm${if (summary.alarmsImported == 1) "" else "s"}")
+                    }
+                    if (summary.calendarSessionRestored) {
+                        parts.add("Google session")
+                    } else if (summary.calendarOAuthRestored) {
+                        parts.add("OAuth client")
+                    }
+                    val warnText = if (summary.warnings.isNotEmpty()) {
+                        getString(R.string.config_import_warning_suffix, summary.warnings.joinToString("; "))
+                    } else {
+                        ""
+                    }
+                    Toast.makeText(
+                        uiCtx,
+                        getString(R.string.config_import_success, parts.joinToString(", ")) + warnText,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    if (summary.accentChanged) {
+                        activity?.recreate()
+                    } else {
+                        syncWidgetsFromPrefs()
+                        refreshDynamicSummaries()
+                    }
+                }.onFailure { err ->
+                    Toast.makeText(
+                        uiCtx,
+                        getString(R.string.config_import_failed, err.message ?: "Unknown error"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 }

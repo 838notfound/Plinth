@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm & Media Control API) (v1.1.4)
+# Plinth Client Integration Guidelines (LAN Alarm & Media Control API) (v1.2.0)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -65,8 +65,8 @@ Because Plinth serves `http://192.168.x.x:<port>` over the LAN (Android 9+ block
 
 - **Protocol:** HTTP/1.1 (`Connection: close` per request; do not assume HTTP/2 or keep-alive connection pooling across idle gaps).
 - **Encoding:** UTF-8 JSON (`Content-Type: application/json; charset=utf-8`).
-- **CORS:** Server includes `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, and `Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin, X-Filename`, so browser-based tools work directly.
-- **Size Limits:** Request headers max `16 KB`; JSON request body max `512 KB` (allowing Base64 album cover uploads up to `384 KB` raw bytes); `POST /api/v1/sounds` audio upload limit `16 MB` body (`15 MB` audio file).
+- **CORS:** Server includes `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS`, `Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin, X-Filename`, and `Access-Control-Expose-Headers: Content-Disposition`, so browser-based tools work directly.
+- **Size Limits:** Request headers max `16 KB`; standard JSON request body max `512 KB` (allowing Base64 album cover uploads up to `384 KB` raw bytes); `POST`/`PUT /api/v1/config` `.plconf` import limit `4 MB`; `POST /api/v1/sounds` audio upload limit `16 MB` body (`15 MB` audio file).
 - **Timeout:** Request header/body read timeout on the server is `10,000 ms`. Standard requests use short client timeouts (e.g., `3–5s` connect, `5–10s` read). For long-poll command listening (`GET /api/v1/media/commands?waitMs=25000`), set client read timeout above `waitMs` (e.g., `35,000 ms`).
 
 ---
@@ -526,6 +526,92 @@ Deletes a custom uploaded file strictly inside Plinth's `Alarms` folder.
 6. `POST /api/v1/calendar/sync` — runs immediate Google Calendar + Contacts Birthdays + Tasks sync and returns `{"result": {...}, "status": {...}}`.
 7. `PUT /api/v1/calendar/visible` — updates displayed calendars (`{"visibleCalendarIds":[...],"syncNow":true}` or `{"hiddenCalendarIds":[...]}`).
 
+### D. Portable Config Backup & Restore (`.plconf`) (`/api/v1/config`)
+
+Export and restore a complete JSON `.plconf` bundle containing every device setting (including the actual `webServer.pin`), all saved alarms, and Google Calendar OAuth credentials + session tokens (`refreshToken`, `accessToken`, `accessTokenExpiresAtMillis`, `accountEmail`, and cached calendar list metadata).
+
+> **Security note:** `.plconf` files are unencrypted plaintext JSON when exported with `webServer.pin` or `calendarSession`. Protect `/api/v1/config` with a Plinth PIN and store backups privately.
+
+#### 1. `GET /api/v1/config`
+Extracts the current device configuration as pretty-printed JSON.
+
+- **Optional query parameters:**
+  - `includeSettings`: `1` (default) | `0`
+  - `includeAlarms`: `1` (default) | `0`
+  - `includeCalendarSession`: `1` (default) | `0`
+  - `download`: `0` (default) | `1` — sets `Content-Disposition: attachment; filename="plinth-config-YYYYMMDD-HHMM.plconf"`
+
+**Response (`200 OK`):**
+```json
+{
+  "format": "plinth-config",
+  "formatVersion": 1,
+  "app": "Plinth",
+  "appVersion": "1.2.0",
+  "exportedAtMillis": 1766227200000,
+  "settings": {
+    "clock": { ... },
+    "calendar": { ... },
+    "ambient": { ... },
+    "lightBlackout": { ... },
+    "root": { "enabled": false, "sysfsPathOverride": "" },
+    "alarms": { ... },
+    "webServer": { "enabled": true, "preferredPort": 8420, "pin": "" }
+  },
+  "alarms": [
+    {
+      "id": 1,
+      "hour": 7,
+      "minute": 30,
+      "enabled": true,
+      "daysMask": 31,
+      "days": ["MON", "TUE", "WED", "THU", "FRI"],
+      "label": "Wake up",
+      "ringtoneUri": null,
+      "vibrate": true,
+      "snoozeMinutes": 9,
+      "volumeRamp": true
+    }
+  ],
+  "calendarSession": {
+    "oauthClientId": "...",
+    "oauthClientSecret": "...",
+    "refreshToken": "...",
+    "accessToken": "...",
+    "accessTokenExpiresAtMillis": 1766230800000,
+    "accountEmail": "user@example.com",
+    "calendars": [
+      { "id": "primary", "summary": "Personal", "colorHex": "#80CBC4", "isPrimary": true }
+    ]
+  }
+}
+```
+Device/runtime-only fields (`storage`, `webServer.activePort`, `webServer.pinSet`, `lightBlackout.sensorAvailable`, `root.detectedSysfsPath`, `root.maxBrightness`) are intentionally omitted for cross-device portability.
+
+#### 2. `POST /api/v1/config` (or `PUT /api/v1/config`)
+Imports a `.plconf` JSON payload (max body `4 MB`). Any subset of `settings`, `alarms`, and `calendarSession` may be present.
+
+- **Optional query parameters:**
+  - `mode`: `replace` (default — replaces all existing alarms) | `merge` (keeps existing alarms and appends imported alarms with fresh IDs). Can also be supplied via top-level JSON `"importMode"`.
+  - `syncCalendar`: `1` (default) | `0` — triggers an asynchronous Google Calendar sync if a valid session was restored.
+- **Portability safeguard:** If `settings.root.enabled` is `true` on an unrooted target device, Plinth leaves root backlight disabled instead of failing the import and records a note in `warnings`.
+- **Re-encryption on restore:** Imported Google OAuth secrets and tokens are re-encrypted under the target device's own Android Keystore AES-GCM key.
+- Changing `webServer.preferredPort` or `webServer.enabled` schedules a restart `250 ms` after sending `200 OK`.
+
+**Response (`200 OK`):**
+```json
+{
+  "settingsRestored": true,
+  "alarmsImported": 2,
+  "alarmMode": "replace",
+  "calendarOAuthRestored": true,
+  "calendarSessionRestored": true,
+  "calendarsRestored": 2,
+  "accountEmail": "user@example.com",
+  "warnings": []
+}
+```
+
 ---
 
 ## 9. Error Format & Codes
@@ -549,7 +635,7 @@ Every error response uses JSON:
 | `404` | `alarm_not_found` | Alarm ID does not exist |
 | `404` | `not_found` | Unknown path |
 | `405` | `method_not_allowed` | Unsupported HTTP verb for the endpoint |
-| `413` | `payload_too_large` | Body exceeds `512 KB` (JSON) or `16 MB` (`/api/v1/sounds`) |
+| `413` | `payload_too_large` | Body exceeds `512 KB` (JSON), `4 MB` (`/api/v1/config`), or `16 MB` (`/api/v1/sounds`) |
 
 ---
 

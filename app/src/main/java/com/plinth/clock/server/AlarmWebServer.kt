@@ -40,7 +40,8 @@ data class HttpResponse(
     val statusCode: Int,
     val statusText: String,
     val contentType: String,
-    val bodyBytes: ByteArray
+    val bodyBytes: ByteArray,
+    val extraHeaders: Map<String, String> = emptyMap()
 )
 
 class AlarmWebServer(
@@ -146,7 +147,12 @@ class AlarmWebServer(
         }
 
         val isSoundUpload = method == "POST" && path == "/api/v1/sounds"
-        val maxAllowed = if (isSoundUpload) MAX_UPLOAD_BODY_BYTES else MAX_BODY_BYTES
+        val isConfigImport = (method == "POST" || method == "PUT") && path == "/api/v1/config"
+        val maxAllowed = when {
+            isSoundUpload -> MAX_UPLOAD_BODY_BYTES
+            isConfigImport -> MAX_CONFIG_BODY_BYTES
+            else -> MAX_BODY_BYTES
+        }
         val rawContentLength = headers["content-length"]?.toIntOrNull() ?: 0
         if (rawContentLength < 0 || rawContentLength > maxAllowed) {
             return HttpRequest(
@@ -299,6 +305,11 @@ class AlarmWebServer(
             "/api/v1/settings" -> return when (req.method) {
                 "GET" -> managementHandlers.handleGetSettings()
                 "PUT", "PATCH" -> managementHandlers.handlePatchSettings(req.body)
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/config" -> return when (req.method) {
+                "GET" -> managementHandlers.handleExportConfig(parseQueryParams(req.query))
+                "POST", "PUT" -> managementHandlers.handleImportConfig(req.body, parseQueryParams(req.query))
                 else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
             }
             "/api/v1/settings/root/probe" -> return if (req.method == "POST") {
@@ -654,10 +665,13 @@ class AlarmWebServer(
             .append("Access-Control-Allow-Origin: *\r\n")
             .append("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS\r\n")
             .append("Access-Control-Allow-Headers: Content-Type, Authorization, X-Plinth-Pin, X-Filename\r\n")
+            .append("Access-Control-Expose-Headers: Content-Disposition\r\n")
             .append("Cache-Control: no-store\r\n")
-            .append("Connection: close\r\n\r\n")
-            .toString()
-        out.write(header.toByteArray(Charsets.US_ASCII))
+        for ((k, v) in resp.extraHeaders) {
+            header.append(k).append(": ").append(v).append("\r\n")
+        }
+        val headerText = header.append("Connection: close\r\n\r\n").toString()
+        out.write(headerText.toByteArray(Charsets.US_ASCII))
         if (resp.bodyBytes.isNotEmpty()) {
             out.write(resp.bodyBytes)
         }
@@ -668,6 +682,7 @@ class AlarmWebServer(
         const val ACTION_ALARMS_CHANGED = "com.plinth.clock.action.ALARMS_CHANGED"
         private const val MAX_HEADER_BYTES = 16 * 1024
         private const val MAX_BODY_BYTES = 512 * 1024
+        private const val MAX_CONFIG_BODY_BYTES = 4 * 1024 * 1024
         private const val MAX_UPLOAD_BODY_BYTES = 16 * 1024 * 1024
 
         fun getLanIpv4Addresses(): List<String> {

@@ -251,4 +251,24 @@
     <string name="alarm_sound_saved">Saved to Plinth folder: %1$s</string>
     <string name="alarm_sound_save_failed">Failed adding sound: %1$s</string>
     <string name="alarm_sound_need_perm_first">All Files Access is needed to browse internal storage audio</string>
+
+    <!-- Backup & Restore (.plconf) -->
+    <string name="pref_cat_backup">Backup &amp; Restore (.plconf)</string>
+    <string name="pref_title_export_config">Export config (.plconf)</string>
+    <string name="pref_summary_export_config">Save all settings, alarms, and Google Calendar session as JSON</string>
+    <string name="pref_title_import_config">Import config (.plconf)</string>
+    <string name="pref_summary_import_config">Restore settings, alarms, and Google Calendar session from a backup file</string>
+    <string name="config_export_dialog_title">Export Plinth Config (.plconf)</string>
+    <string name="config_export_opt_alarms">Include saved alarms</string>
+    <string name="config_export_opt_calendar">Include Google Calendar credentials &amp; session</string>
+    <string name="config_export_note">All device settings are always included. Files containing your PIN or Google session are saved as plain JSON — keep them private.</string>
+    <string name="config_export_action">Export</string>
+    <string name="config_export_success">Saved backup: %1$s</string>
+    <string name="config_export_failed">Failed exporting config: %1$s</string>
+    <string name="config_import_dialog_title">Import Config (.plconf)?</string>
+    <string name="config_import_replace_btn">Replace alarms</string>
+    <string name="config_import_merge_btn">Keep &amp; merge</string>
+    <string name="config_import_success">Restored config: %1$s</string>
+    <string name="config_import_failed">Invalid config file: %1$s</string>
+    <string name="config_import_warning_suffix">\nNote: %1$s</string>
 </resources>

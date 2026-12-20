@@ -18,6 +18,8 @@ import com.plinth.clock.calendar.GoogleOAuthConfig
 import com.plinth.clock.calendar.GoogleOAuthParser
 import com.plinth.clock.calendar.GoogleSyncClient
 import com.plinth.clock.calendar.PendingAuthSession
+import com.plinth.clock.config.PlinthConfigCodec
+import com.plinth.clock.config.PlinthConfigManager
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -96,6 +98,55 @@ internal class ServerManagementHandlers(private val appContext: Context) {
         }
 
         return jsonOk(200, "OK", SettingsApiCodec.snapshotToJson(finalSnapshot))
+    }
+
+    fun handleExportConfig(queryParams: Map<String, String>): HttpResponse {
+        val includeSettings = parseFlagParam(queryParams["includeSettings"], defaultValue = true)
+        val includeAlarms = parseFlagParam(queryParams["includeAlarms"], defaultValue = true)
+        val includeCalendarSession = parseFlagParam(queryParams["includeCalendarSession"], defaultValue = true)
+        val download = parseFlagParam(queryParams["download"], defaultValue = false)
+
+        val payload = PlinthConfigManager.exportConfigJson(
+            context = appContext,
+            includeSettings = includeSettings,
+            includeAlarms = includeAlarms,
+            includeCalendarSession = includeCalendarSession
+        )
+        val headers = if (download) {
+            val filename = PlinthConfigCodec.buildDefaultFilename()
+            mapOf("Content-Disposition" to "attachment; filename=\"$filename\"")
+        } else {
+            emptyMap()
+        }
+        return HttpResponse(
+            statusCode = 200,
+            statusText = "OK",
+            contentType = "application/json; charset=utf-8",
+            bodyBytes = payload.toString(2).toByteArray(Charsets.UTF_8),
+            extraHeaders = headers
+        )
+    }
+
+    fun handleImportConfig(rawBody: String, queryParams: Map<String, String>): HttpResponse {
+        val modeOverride = queryParams["mode"]
+        val summary = PlinthConfigManager.importConfigBlocking(
+            context = appContext,
+            rawJson = rawBody,
+            modeOverride = modeOverride,
+            triggerCalendarSync = parseFlagParam(queryParams["syncCalendar"], defaultValue = true)
+        ).getOrElse {
+            return jsonError(400, "Bad Request", "validation_error", it.message ?: "Invalid .plconf payload")
+        }
+        return jsonOk(200, "OK", summary.toJson())
+    }
+
+    private fun parseFlagParam(raw: String?, defaultValue: Boolean): Boolean {
+        if (raw.isNullOrBlank()) return defaultValue
+        return when (raw.trim().lowercase(Locale.US)) {
+            "1", "true", "yes", "on" -> true
+            "0", "false", "no", "off" -> false
+            else -> defaultValue
+        }
     }
 
     fun handleRootProbe(): HttpResponse {

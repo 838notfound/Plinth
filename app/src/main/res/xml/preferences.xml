@@ -296,4 +296,21 @@
             app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
+    <PreferenceCategory
+        android:title="@string/pref_cat_backup"
+        app:iconSpaceReserved="false">
+
+        <Preference
+            android:key="pref_config_export"
+            android:summary="@string/pref_summary_export_config"
+            android:title="@string/pref_title_export_config"
+            app:iconSpaceReserved="false" />
+
+        <Preference
+            android:key="pref_config_import"
+            android:summary="@string/pref_summary_import_config"
+            android:title="@string/pref_title_import_config"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
+
 </PreferenceScreen>

@@ -794,6 +794,39 @@
     <div class="actions-end">
       <button class="primary" onclick="saveAllSettings()">Save All Settings</button>
     </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Backup &amp; Restore (.plconf)</h2>
+      <div class="setting-desc" style="margin-bottom:12px;">
+        Export a portable <code>.plconf</code> JSON backup with all device settings, saved alarms, and your Google Calendar credentials &amp; session so you can restore on reinstall or another device without logging in again.
+        Files containing your PIN or Google session are saved in plain JSON &mdash; keep them private.
+      </div>
+      <div class="form-row checks" style="margin-bottom:10px;">
+        <label><input id="cfg-exp-alarms" type="checkbox" checked> Include saved alarms</label>
+        <label><input id="cfg-exp-calendar" type="checkbox" checked> Include Google Calendar credentials &amp; session</label>
+      </div>
+      <div class="inline-row" style="margin-bottom:16px;">
+        <button type="button" class="outlined" id="btn-export-config" onclick="exportPlconf()">Export .plconf Backup</button>
+      </div>
+      <div style="border-top:1px solid var(--divider);padding-top:14px;">
+        <div class="grid-2">
+          <div class="form-row">
+            <label for="cfg-import-file">Import .plconf file</label>
+            <input id="cfg-import-file" type="file" accept=".plconf,.json,application/json" style="font-size:12px;">
+          </div>
+          <div class="form-row">
+            <label for="cfg-import-mode">Existing alarms</label>
+            <select id="cfg-import-mode">
+              <option value="replace">Replace existing alarms</option>
+              <option value="merge">Keep existing &amp; merge</option>
+            </select>
+          </div>
+        </div>
+        <div class="actions-end">
+          <button type="button" class="primary" id="btn-import-config" onclick="importPlconf()">Import .plconf</button>
+        </div>
+      </div>
+    </div>
   </section>
 </main>
 
@@ -1627,6 +1660,102 @@ async function saveAllSettings() {
     }
     await refreshStatusHeader();
   } catch (e) { showError(e.message); }
+}
+
+async function exportPlconf() {
+  const btn = document.getElementById("btn-export-config");
+  try {
+    showError("");
+    btn.disabled = true;
+    const incAlarms = document.getElementById("cfg-exp-alarms").checked ? "1" : "0";
+    const incCal = document.getElementById("cfg-exp-calendar").checked ? "1" : "0";
+    const headers = {};
+    const pin = getPin();
+    if (pin) headers["X-Plinth-Pin"] = pin;
+    const resp = await fetch(
+      "/api/v1/config?download=1&includeSettings=1&includeAlarms=" + incAlarms + "&includeCalendarSession=" + incCal,
+      { headers }
+    );
+    if (resp.status === 401) {
+      document.getElementById("pin-panel").classList.remove("hidden");
+      throw new Error("PIN required");
+    }
+    if (!resp.ok) {
+      const errData = await resp.json().catch(() => ({}));
+      throw new Error(errData.message || ("HTTP " + resp.status));
+    }
+    const blob = await resp.blob();
+    let filename = "plinth-config.plconf";
+    const disp = resp.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="?([^";]+)"?/i);
+    if (match && match[1]) filename = match[1];
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showInfo("Downloaded " + filename);
+  } catch (e) {
+    if (e.message !== "PIN required") showError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function importPlconf() {
+  const fileInput = document.getElementById("cfg-import-file");
+  const mode = document.getElementById("cfg-import-mode").value;
+  const btn = document.getElementById("btn-import-config");
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) {
+    showError("Choose a .plconf file to import first.");
+    return;
+  }
+  const msg = mode === "replace"
+    ? "Import " + file.name + " and replace existing settings/alarms?"
+    : "Import " + file.name + " and keep existing alarms while restoring settings?";
+  if (!confirm(msg)) return;
+
+  try {
+    showError("");
+    btn.disabled = true;
+    const text = await file.text();
+    let parsedPin = null;
+    try {
+      const obj = JSON.parse(text);
+      if (obj && obj.settings && obj.settings.webServer && typeof obj.settings.webServer.pin === "string") {
+        parsedPin = obj.settings.webServer.pin.trim();
+      }
+    } catch (_) {}
+    const res = await api("/api/v1/config?mode=" + encodeURIComponent(mode), {
+      method: "POST",
+      body: text
+    });
+    if (parsedPin !== null) {
+      if (parsedPin.length > 0) localStorage.setItem("plinth_pin", parsedPin);
+      else localStorage.removeItem("plinth_pin");
+    }
+    fileInput.value = "";
+    const parts = [];
+    if (res.settingsRestored) parts.push("settings");
+    if (res.alarmsImported !== undefined) parts.push(res.alarmsImported + " alarm" + (res.alarmsImported === 1 ? "" : "s"));
+    if (res.calendarSessionRestored) parts.push("Google session");
+    else if (res.calendarOAuthRestored) parts.push("OAuth credentials");
+    let info = "Imported " + (parts.length ? parts.join(", ") : "config") + ".";
+    if (res.warnings && res.warnings.length) {
+      info += " Note: " + res.warnings.join("; ");
+    }
+    showInfo(info);
+    await refreshSettingsTab();
+    await refreshStatusHeader();
+  } catch (e) {
+    if (e.message !== "PIN required") showError(e.message);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function refreshCurrentTab() {

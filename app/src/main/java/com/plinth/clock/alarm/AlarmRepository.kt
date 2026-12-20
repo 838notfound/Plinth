@@ -83,6 +83,56 @@ class AlarmRepository(context: Context) {
     }
 
     @Synchronized
+    fun replaceAll(alarms: List<AlarmItem>): List<AlarmItem> {
+        val usedIds = HashSet<Int>(alarms.size)
+        var maxId = 0
+        val pending = ArrayList<AlarmItem>(alarms.size)
+        val needsId = ArrayList<Int>()
+
+        for (alarm in alarms) {
+            val safeId = if (alarm.id > 0 && usedIds.add(alarm.id)) {
+                if (alarm.id > maxId) maxId = alarm.id
+                alarm.id
+            } else {
+                needsId.add(pending.size)
+                0
+            }
+            pending.add(alarm.copy(id = safeId))
+        }
+
+        for (idx in needsId) {
+            maxId += 1
+            pending[idx] = pending[idx].copy(id = maxId)
+        }
+
+        persistList(pending)
+        prefs.edit()
+            .putInt(KEY_NEXT_ID, (maxId + 1).coerceAtLeast(1))
+            .remove(KEY_SNOOZE_ALARM_ID)
+            .remove(KEY_SNOOZE_TRIGGER_MS)
+            .apply()
+        return pending.sortedWith(compareBy<AlarmItem> { it.hour }.thenBy { it.minute }.thenBy { it.id })
+    }
+
+    @Synchronized
+    fun mergeAll(alarms: List<AlarmItem>): List<AlarmItem> {
+        val current = getAll().toMutableList()
+        var nextId = prefs.getInt(KEY_NEXT_ID, 1).coerceAtLeast(1)
+        for (existing in current) {
+            if (existing.id >= nextId) nextId = existing.id + 1
+        }
+        val added = ArrayList<AlarmItem>(alarms.size)
+        for (alarm in alarms) {
+            val assigned = alarm.copy(id = nextId++)
+            current.add(assigned)
+            added.add(assigned)
+        }
+        persistList(current)
+        prefs.edit().putInt(KEY_NEXT_ID, nextId).apply()
+        return added
+    }
+
+    @Synchronized
     fun setSnooze(alarmId: Int, triggerMillis: Long) {
         prefs.edit()
             .putInt(KEY_SNOOZE_ALARM_ID, alarmId)
