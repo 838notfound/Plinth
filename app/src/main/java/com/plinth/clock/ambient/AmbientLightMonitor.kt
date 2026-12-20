@@ -159,12 +159,42 @@ class AmbientLightMonitor(
     private val evaluator = AmbientLightEvaluator()
 
     private var isListening = false
+    private var receivedEventSinceStart = false
+    private var kickstartAttempted = false
 
     private val debounceRunnable = Runnable {
         if (!isListening) return@Runnable
         val cfg = configProvider()
         val step = evaluator.onTimerTick(cfg, System.currentTimeMillis())
         handleStep(step)
+    }
+
+    // Many Android 7 light sensor HALs are strictly on-change and stop emitting on re-register
+    // after AlarmRingActivity / screen-on transitions when room lux stays constant (e.g. 0 lx).
+    private val initialEventFallbackRunnable = object : Runnable {
+        override fun run() {
+            if (!isListening || receivedEventSinceStart) return
+            val sensor = lightSensor ?: return
+            if (!kickstartAttempted) {
+                kickstartAttempted = true
+                sensorManager.unregisterListener(this@AmbientLightMonitor)
+                isListening = sensorManager.registerListener(
+                    this@AmbientLightMonitor,
+                    sensor,
+                    SensorManager.SENSOR_DELAY_NORMAL,
+                    handler
+                )
+                if (isListening) {
+                    handler.postDelayed(this, INITIAL_EVENT_FALLBACK_MS)
+                }
+                return
+            }
+
+            val cachedLux = AmbientLightState.getCachedReading(appContext).lux ?: return
+            val now = System.currentTimeMillis()
+            val step = evaluator.onReading(configProvider(), cachedLux, now)
+            handleStep(step)
+        }
     }
 
     fun isSensorAvailable(): Boolean = lightSensor != null
@@ -180,14 +210,32 @@ class AmbientLightMonitor(
     fun startListening(initialDark: Boolean = false) {
         val sensor = lightSensor ?: return
         if (isListening) return
+        receivedEventSinceStart = false
+        kickstartAttempted = false
         evaluator.reset(currentDark = initialDark)
         AmbientLightState.setDarkState(initialDark)
+        handler.removeCallbacks(initialEventFallbackRunnable)
         isListening = sensorManager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, handler)
+        if (isListening) {
+            handler.postDelayed(initialEventFallbackRunnable, INITIAL_EVENT_FALLBACK_MS)
+        }
+    }
+
+    fun ensureActive() {
+        val sensor = lightSensor ?: return
+        if (!isListening) {
+            startListening(initialDark = evaluator.isCurrentlyDark)
+            return
+        }
+        if (!receivedEventSinceStart) {
+            handler.removeCallbacks(initialEventFallbackRunnable)
+            handler.post(initialEventFallbackRunnable)
+        }
     }
 
     fun reevaluateNow() {
         if (!isListening) return
-        val last = evaluator.lastLux ?: return
+        val last = evaluator.lastLux ?: AmbientLightState.getCachedReading(appContext).lux ?: return
         handler.removeCallbacks(debounceRunnable)
         val step = evaluator.onReading(configProvider(), last, System.currentTimeMillis())
         handleStep(step)
@@ -195,10 +243,13 @@ class AmbientLightMonitor(
 
     fun stopListening() {
         handler.removeCallbacks(debounceRunnable)
+        handler.removeCallbacks(initialEventFallbackRunnable)
         if (isListening) {
             sensorManager.unregisterListener(this)
             isListening = false
         }
+        receivedEventSinceStart = false
+        kickstartAttempted = false
         evaluator.reset(currentDark = false)
         AmbientLightState.setDarkState(false)
     }
@@ -208,6 +259,8 @@ class AmbientLightMonitor(
         if (ev.sensor.type != Sensor.TYPE_LIGHT || ev.values.isEmpty()) return
         val lux = ev.values[0].coerceAtLeast(0f)
         val now = System.currentTimeMillis()
+        receivedEventSinceStart = true
+        handler.removeCallbacks(initialEventFallbackRunnable)
         AmbientLightState.recordReading(lux, now)
         onReadingUpdated?.invoke(lux)
 
@@ -236,5 +289,9 @@ class AmbientLightMonitor(
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
         // Not needed for threshold comparisons.
+    }
+
+    companion object {
+        private const val INITIAL_EVENT_FALLBACK_MS = 800L
     }
 }

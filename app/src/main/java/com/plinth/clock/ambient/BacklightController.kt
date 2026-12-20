@@ -232,6 +232,7 @@ object BacklightController {
             val written = if (animate && durationMs > 0L && startVal > 0) {
                 fadeBrightnessSync(path, startVal, 0, durationMs, myGen)
             } else {
+                isFadeActive = false
                 writeBrightnessSync(path, 0).also { if (it) currentHardwareBrightness = 0 }
             }
 
@@ -272,6 +273,7 @@ object BacklightController {
                 isHardwareZero = false
                 fadeBrightnessSync(path, startVal, targetValue, durationMs, myGen)
             } else {
+                isFadeActive = false
                 writeBrightnessSync(path, targetValue).also {
                     if (it) {
                         currentHardwareBrightness = targetValue
@@ -409,10 +411,12 @@ object BacklightController {
             isHardwareZero = false
             fadeBrightnessSync(path, startVal, restoreVal, durationMs, myGen)
         } else {
+            isFadeActive = false
             writeBrightnessSync(path, restoreVal).also { if (it) currentHardwareBrightness = restoreVal }
         }
         if (fadeGeneration.get() == myGen) {
             isHardwareZero = false
+            isFadeActive = false
             currentHardwareBrightness = restoreVal
             cachedOriginalBrightness = null
             PlinthPrefs.setBacklightForcedZero(appContext, false)
@@ -456,9 +460,8 @@ object BacklightController {
             if (fadeCancelLatch === cancelLatch) {
                 fadeCancelLatch = null
             }
-            if (fadeGeneration.get() == myGen) {
-                isFadeActive = false
-            }
+            // Safe to clear unconditionally because suExecutor executes one task at a time.
+            isFadeActive = false
         }
     }
 

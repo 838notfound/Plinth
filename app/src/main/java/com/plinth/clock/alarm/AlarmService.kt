@@ -26,6 +26,7 @@ import com.plinth.clock.R
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.ui.AlarmRingActivity
+import com.plinth.clock.ui.ClockActivity
 import java.io.File
 import java.io.FileInputStream
 
@@ -64,6 +65,16 @@ class AlarmService : Service() {
             }
             handler.postDelayed(this, 1200L)
         }
+    }
+
+    private val autoDismissRunnable = Runnable {
+        val alarm = activeAlarm
+        alarm?.let {
+            AlarmScheduler.cancelSnooze(this, it.id)
+            showMissedAlarmNotification(it)
+        }
+        sendFinishBroadcast()
+        stopAlarmAndSelf()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -112,6 +123,12 @@ class AlarmService : Service() {
         startAudio(alarm)
         if (alarm.vibrate) {
             startVibration()
+        }
+
+        val timeoutMs = computeAutoDismissTimeoutMs(PlinthPrefs.getAlarmAutoDismissMinutes(this))
+        if (timeoutMs != null) {
+            AlarmWakeLock.acquireCpuWakeLock(this, timeoutMs + 10_000L)
+            handler.postDelayed(autoDismissRunnable, timeoutMs)
         }
     }
 
@@ -286,6 +303,32 @@ class AlarmService : Service() {
             .build()
     }
 
+    private fun showMissedAlarmNotification(alarm: AlarmItem) {
+        ensureNotificationChannel()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val openIntent = Intent(this, ClockActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            alarm.id + 1000,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val timeText = AlarmTimeCalculator.formatTime(alarm.hour, alarm.minute, PlinthPrefs.use24Hour(this))
+        val label = alarm.label.ifBlank { getString(R.string.alarm_default_label) }
+        val notification = NotificationCompat.Builder(this, MISSED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_alarm)
+            .setContentTitle(getString(R.string.alarm_auto_dismissed_title))
+            .setContentText(getString(R.string.alarm_auto_dismissed_text, label, timeText))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(openPending)
+            .build()
+        nm.notify(MISSED_NOTIFICATION_ID, notification)
+    }
+
     private fun ensureNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -299,6 +342,17 @@ class AlarmService : Service() {
                     enableVibration(false)
                 }
                 nm.createNotificationChannel(channel)
+            }
+            if (nm.getNotificationChannel(MISSED_CHANNEL_ID) == null) {
+                val missedChannel = NotificationChannel(
+                    MISSED_CHANNEL_ID,
+                    getString(R.string.alarm_missed_channel_name),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+                nm.createNotificationChannel(missedChannel)
             }
         }
     }
@@ -314,6 +368,7 @@ class AlarmService : Service() {
     }
 
     private fun cleanupMediaAndVibrator() {
+        handler.removeCallbacks(autoDismissRunnable)
         handler.removeCallbacks(volumeRampRunnable)
         handler.removeCallbacks(fallbackToneRunnable)
 
@@ -358,8 +413,15 @@ class AlarmService : Service() {
         const val ACTION_ALARM_FINISHED = "com.plinth.clock.action.ALARM_FINISHED"
 
         private const val CHANNEL_ID = "plinth_alarm_ringing"
+        private const val MISSED_CHANNEL_ID = "plinth_alarm_missed"
         private const val NOTIFICATION_ID = 7001
+        private const val MISSED_NOTIFICATION_ID = 7002
         private const val VOLUME_RAMP_DURATION_MS = 30_000L
         private const val VOLUME_RAMP_STEP_MS = 500L
+
+        fun computeAutoDismissTimeoutMs(minutes: Int): Long? {
+            if (minutes <= 0) return null
+            return minutes.coerceIn(1, 60) * 60_000L
+        }
     }
 }

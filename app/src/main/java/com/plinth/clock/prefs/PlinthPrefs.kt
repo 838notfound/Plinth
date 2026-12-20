@@ -77,7 +77,10 @@ object PlinthPrefs {
     const val KEY_BACKLIGHT_LAST_BRIGHTNESS = "pref_backlight_last_brightness"
 
     const val KEY_DEFAULT_SNOOZE_MINUTES = "pref_default_snooze_minutes"
+    const val KEY_ALARM_AUTO_DISMISS_MINUTES = "pref_alarm_auto_dismiss_minutes"
     const val KEY_DEFAULT_VOLUME_RAMP = "pref_default_volume_ramp"
+
+    const val DEFAULT_ALARM_AUTO_DISMISS_MINUTES = 10
 
     const val KEY_CALENDAR_LOOKAHEAD = "pref_calendar_lookahead"
     const val KEY_CALENDAR_SYNC_BIRTHDAYS = "pref_calendar_sync_birthdays"
@@ -196,6 +199,16 @@ object PlinthPrefs {
             else -> null
         } ?: 9
         return parsed.coerceIn(1, 60)
+    }
+
+    fun getAlarmAutoDismissMinutes(context: Context): Int {
+        val raw = prefs(context).all[KEY_ALARM_AUTO_DISMISS_MINUTES]
+        val parsed = when (raw) {
+            is Int -> raw
+            is String -> raw.toIntOrNull()
+            else -> null
+        } ?: DEFAULT_ALARM_AUTO_DISMISS_MINUTES
+        return parsed.coerceIn(0, 60)
     }
 
     fun isDefaultVolumeRamp(context: Context): Boolean =
@@ -345,6 +358,10 @@ object PlinthPrefs {
 
     fun setDefaultSnoozeMinutes(context: Context, minutes: Int) {
         prefs(context).edit().putString(KEY_DEFAULT_SNOOZE_MINUTES, minutes.coerceIn(1, 60).toString()).apply()
+    }
+
+    fun setAlarmAutoDismissMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putString(KEY_ALARM_AUTO_DISMISS_MINUTES, minutes.coerceIn(0, 60).toString()).apply()
     }
 
     fun setDefaultVolumeRamp(context: Context, enabled: Boolean) {

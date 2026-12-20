@@ -419,6 +419,7 @@ Returns every device preference category and runtime status:
   },
   "alarms": {
     "defaultSnoozeMinutes": 9,
+    "autoDismissMinutes": 10,
     "defaultVolumeRamp": true
   },
   "webServer": {
@@ -453,6 +454,7 @@ Updates any subset of categories/fields.
   - `lightBlackout.turnOnLux`: `0..5000` (must be `>= turnOffLux`)
   - `lightBlackout.debounceSeconds`: `1..30`
   - `alarms.defaultSnoozeMinutes`: `5 | 9 | 10 | 15 | 20 | 30`
+  - `alarms.autoDismissMinutes`: `0 | 1 | 2 | 5 | 10 | 15 | 30` (`0` = never auto-dismiss)
   - `webServer.preferredPort`: `0` (auto) or `1024..65535`
   - `webServer.pin`: pass string to set new PIN, `""` to clear, or **omit** to keep unchanged.
 - Enabling `root.enabled: true` probes `su` synchronously and returns `400 root_unavailable` if root is unavailable.

@@ -302,6 +302,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
         rootTogglePref?.isChecked = PlinthPrefs.isRootBacklightEnabled(ctx)
         findPreference<ListPreference>(PlinthPrefs.KEY_DEFAULT_SNOOZE_MINUTES)?.value =
             PlinthPrefs.getDefaultSnoozeMinutes(ctx).toString()
+        findPreference<ListPreference>(PlinthPrefs.KEY_ALARM_AUTO_DISMISS_MINUTES)?.value =
+            PlinthPrefs.getAlarmAutoDismissMinutes(ctx).toString()
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_DEFAULT_VOLUME_RAMP)?.isChecked = PlinthPrefs.isDefaultVolumeRamp(ctx)
         webEnabledPref?.isChecked = PlinthPrefs.isWebServerEnabled(ctx)
     }

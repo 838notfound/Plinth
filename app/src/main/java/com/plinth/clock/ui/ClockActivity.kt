@@ -164,6 +164,9 @@ class ClockActivity : AppCompatActivity() {
             updateNextAlarmDisplay()
             updateTodayEventDisplay()
             maybeApplyBurnInShift()
+            if (PlinthPrefs.isLightBlackoutEnabled(this@ClockActivity)) {
+                ambientLightMonitor.ensureActive()
+            }
             evaluateAmbientSchedule()
             scheduleNextTick()
         }

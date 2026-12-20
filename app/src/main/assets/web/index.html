@@ -747,10 +747,22 @@
             <option value="30">30 minutes</option>
           </select>
         </div>
-        <div class="setting-row" style="border-bottom:0;padding-top:18px;">
-          <div><div class="setting-title">Default gentle fade-in (30s)</div></div>
-          <label class="switch"><input id="set-default-ramp" type="checkbox"><span class="slider"></span></label>
+        <div class="form-row">
+          <label for="set-auto-dismiss">Auto-dismiss alarm after</label>
+          <select id="set-auto-dismiss">
+            <option value="1">1 minute</option>
+            <option value="2">2 minutes</option>
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes (Default)</option>
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="0">Never (ring until dismissed)</option>
+          </select>
         </div>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Default gentle fade-in (30s)</div></div>
+        <label class="switch"><input id="set-default-ramp" type="checkbox"><span class="slider"></span></label>
       </div>
       <div class="setting-desc" id="set-storage-status"></div>
     </div>
@@ -1415,6 +1427,9 @@ function applySettingsToForm(s) {
     : "Sysfs path not probed yet";
 
   document.getElementById("set-default-snooze").value = String(s.alarms.defaultSnoozeMinutes);
+  document.getElementById("set-auto-dismiss").value = String(
+    s.alarms.autoDismissMinutes !== undefined ? s.alarms.autoDismissMinutes : 10
+  );
   document.getElementById("set-default-ramp").checked = !!s.alarms.defaultVolumeRamp;
   document.getElementById("set-storage-status").textContent =
     (s.storage.allFilesGranted ? "All Files Access granted" : "All Files Access not granted yet on device") +
@@ -1591,6 +1606,7 @@ async function saveAllSettings() {
     },
     alarms: {
       defaultSnoozeMinutes: Number(document.getElementById("set-default-snooze").value),
+      autoDismissMinutes: Number(document.getElementById("set-auto-dismiss").value),
       defaultVolumeRamp: document.getElementById("set-default-ramp").checked
     },
     webServer: webPayload

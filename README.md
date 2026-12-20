@@ -41,7 +41,7 @@ Plinth is a lightweight horizontal desk and bedside alarm clock built specifical
 
 ### 4. Doze-Safe Alarm System & Custom Storage Sounds
 - Schedules exact alarms with `AlarmManager.setAlarmClock()`, integrating with the system alarm indicator and bypassing Android 7 Doze restrictions.
-- Persists alarms locally (`AlarmRepository`) with weekday repeat bitmasks, custom labels, vibration, configurable snooze duration, and optional 30-second volume ramp on `AudioManager.STREAM_ALARM`.
+- Persists alarms locally (`AlarmRepository`) with weekday repeat bitmasks, custom labels, vibration, configurable snooze duration, customizable auto-dismiss timeout (default `10` minutes, with a silent missed-alarm notification), and optional 30-second volume ramp on `AudioManager.STREAM_ALARM`.
 - Supports system alarm ringtones, silent mode, internal storage audio browsing, and direct audio file uploads saved into `Plinth/Alarms` (backed by `READ`/`WRITE_EXTERNAL_STORAGE` on Android 7-10 and `MANAGE_EXTERNAL_STORAGE` All Files Access on Android 11+).
 - Automatically reschedules armed alarms and active snoozes after reboot, package replacement, time changes, or timezone changes (`BootReceiver`).
 

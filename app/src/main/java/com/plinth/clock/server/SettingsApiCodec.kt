@@ -43,6 +43,7 @@ data class PlinthSettingsSnapshot(
     val detectedSysfsPath: String?,
     val maxBrightness: Int,
     val defaultSnoozeMinutes: Int,
+    val autoDismissMinutes: Int,
     val defaultVolumeRamp: Boolean,
     val webServerEnabled: Boolean,
     val preferredWebPort: Int,
@@ -70,6 +71,7 @@ object SettingsApiCodec {
     private val VALID_LOOKAHEADS = setOf("7", "14", "30", "60", "month_end")
     private val VALID_SYNC_INTERVALS = setOf(0, 30, 60, 180)
     private val VALID_SNOOZE_MINUTES = setOf(5, 9, 10, 15, 20, 30)
+    private val VALID_AUTO_DISMISS_MINUTES = setOf(0, 1, 2, 5, 10, 15, 30)
     private val VALID_NON_ROOT = setOf(
         PlinthPrefs.NON_ROOT_BLACK_SCREEN,
         PlinthPrefs.NON_ROOT_DISPLAY_SLEEP
@@ -139,6 +141,7 @@ object SettingsApiCodec {
                 "alarms",
                 JSONObject().apply {
                     put("defaultSnoozeMinutes", s.defaultSnoozeMinutes)
+                    put("autoDismissMinutes", s.autoDismissMinutes)
                     put("defaultVolumeRamp", s.defaultVolumeRamp)
                 }
             )
@@ -341,6 +344,15 @@ object SettingsApiCodec {
         } else {
             current.defaultSnoozeMinutes
         }
+        val autoDismissMinutes = if (alarmsObj != null && alarmsObj.has("autoDismissMinutes")) {
+            val v = alarmsObj.optInt("autoDismissMinutes", -1)
+            if (v !in VALID_AUTO_DISMISS_MINUTES) {
+                return Result.failure(IllegalArgumentException("'alarms.autoDismissMinutes' must be 0, 1, 2, 5, 10, 15, or 30"))
+            }
+            v
+        } else {
+            current.autoDismissMinutes
+        }
         val defaultVolumeRamp = alarmsObj?.optBooleanOrNull("defaultVolumeRamp") ?: current.defaultVolumeRamp
 
         // Web server config
@@ -389,6 +401,7 @@ object SettingsApiCodec {
             rootEnabled = rootEnabled,
             rootSysfsPathOverride = rootSysfsPathOverride,
             defaultSnoozeMinutes = defaultSnoozeMinutes,
+            autoDismissMinutes = autoDismissMinutes,
             defaultVolumeRamp = defaultVolumeRamp,
             webServerEnabled = webServerEnabled,
             preferredWebPort = preferredWebPort,
@@ -451,6 +464,7 @@ object SettingsApiCodec {
             detectedSysfsPath = detectedSysfsPath,
             maxBrightness = maxBrightness,
             defaultSnoozeMinutes = PlinthPrefs.getDefaultSnoozeMinutes(context),
+            autoDismissMinutes = PlinthPrefs.getAlarmAutoDismissMinutes(context),
             defaultVolumeRamp = PlinthPrefs.isDefaultVolumeRamp(context),
             webServerEnabled = PlinthPrefs.isWebServerEnabled(context),
             preferredWebPort = PlinthPrefs.getPreferredWebServerPort(context),
@@ -498,6 +512,7 @@ object SettingsApiCodec {
         }
 
         PlinthPrefs.setDefaultSnoozeMinutes(context, s.defaultSnoozeMinutes)
+        PlinthPrefs.setAlarmAutoDismissMinutes(context, s.autoDismissMinutes)
         PlinthPrefs.setDefaultVolumeRamp(context, s.defaultVolumeRamp)
 
         PlinthPrefs.setWebServerEnabled(context, s.webServerEnabled)

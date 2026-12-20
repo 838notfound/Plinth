@@ -42,6 +42,7 @@ class SettingsApiCodecTest {
         detectedSysfsPath = "/sys/class/leds/lcd-backlight/brightness",
         maxBrightness = 255,
         defaultSnoozeMinutes = 9,
+        autoDismissMinutes = 10,
         defaultVolumeRamp = true,
         webServerEnabled = true,
         preferredWebPort = 8420,
@@ -66,6 +67,7 @@ class SettingsApiCodecTest {
         assertTrue(obj.getJSONObject("lightBlackout").getBoolean("sensorAvailable"))
         assertEquals(255, obj.getJSONObject("root").getInt("maxBrightness"))
         assertEquals(9, obj.getJSONObject("alarms").getInt("defaultSnoozeMinutes"))
+        assertEquals(10, obj.getJSONObject("alarms").getInt("autoDismissMinutes"))
         assertTrue(obj.getJSONObject("webServer").getBoolean("pinSet"))
         assertTrue(obj.getJSONObject("storage").getBoolean("allFilesGranted"))
     }
@@ -78,7 +80,7 @@ class SettingsApiCodecTest {
               "calendar": { "lookahead": "30", "syncIntervalMinutes": 180, "syncBirthdays": false },
               "ambient": { "enabled": true, "startTime": "22:45", "endMinutes": 420, "days": ["MON", "FRI"], "wakeSeconds": 12 },
               "lightBlackout": { "enabled": true, "turnOffLux": 4, "turnOnLux": 20, "debounceSeconds": 5 },
-              "alarms": { "defaultSnoozeMinutes": 15, "defaultVolumeRamp": false },
+              "alarms": { "defaultSnoozeMinutes": 15, "autoDismissMinutes": 5, "defaultVolumeRamp": false },
               "webServer": { "preferredPort": 9001 }
             }
         """.trimIndent()
@@ -102,6 +104,7 @@ class SettingsApiCodecTest {
         assertEquals(20, res.updated.lightOnLux)
         assertEquals(5, res.updated.lightDebounceSeconds)
         assertEquals(15, res.updated.defaultSnoozeMinutes)
+        assertEquals(5, res.updated.autoDismissMinutes)
         assertFalse(res.updated.defaultVolumeRamp)
         assertEquals(9001, res.updated.preferredWebPort)
         assertNull(res.newWebPin)
@@ -128,6 +131,7 @@ class SettingsApiCodecTest {
             """{"lightBlackout":{"turnOffLux":30,"turnOnLux":10}}""",
             """{"lightBlackout":{"debounceSeconds":0}}""",
             """{"alarms":{"defaultSnoozeMinutes":7}}""",
+            """{"alarms":{"autoDismissMinutes":7}}""",
             """{"webServer":{"preferredPort":80}}"""
         )
         for (body in badBodies) {

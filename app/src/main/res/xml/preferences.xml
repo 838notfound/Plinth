@@ -244,6 +244,15 @@
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
 
+        <ListPreference
+            android:defaultValue="10"
+            android:entries="@array/auto_dismiss_duration_entries"
+            android:entryValues="@array/auto_dismiss_duration_values"
+            android:key="pref_alarm_auto_dismiss_minutes"
+            android:title="@string/pref_title_auto_dismiss"
+            app:iconSpaceReserved="false"
+            app:useSimpleSummaryProvider="true" />
+
         <SwitchPreferenceCompat
             android:defaultValue="true"
             android:key="pref_default_volume_ramp"
