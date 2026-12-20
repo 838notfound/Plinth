@@ -7,6 +7,7 @@ import androidx.annotation.FontRes
 import androidx.annotation.StyleRes
 import androidx.preference.PreferenceManager
 import com.plinth.clock.R
+import com.plinth.clock.timer.TimerSettings
 
 enum class AccentOption(
     val key: String,
@@ -397,5 +398,53 @@ object PlinthPrefs {
 
     fun setStoragePromptShown(context: Context, shown: Boolean) {
         prefs(context).edit().putBoolean("pref_storage_prompt_shown", shown).apply()
+    }
+
+    fun getTimerSettings(context: Context): TimerSettings {
+        val p = prefs(context)
+        return TimerSettings(
+            timerSoundUri = p.getString("pref_timer_sound_uri", TimerSettings.BUILTIN_TIMER_CHIME)
+                ?: TimerSettings.BUILTIN_TIMER_CHIME,
+            pomodoroTransitionSoundUri = p.getString(
+                "pref_pomo_transition_sound_uri",
+                TimerSettings.BUILTIN_POMODORO_TRANSITION
+            ) ?: TimerSettings.BUILTIN_POMODORO_TRANSITION,
+            pomodoroCompleteSoundUri = p.getString(
+                "pref_pomo_complete_sound_uri",
+                TimerSettings.BUILTIN_POMODORO_COMPLETE
+            ) ?: TimerSettings.BUILTIN_POMODORO_COMPLETE,
+            timerVolumePercent = p.getInt("pref_timer_volume_pct", 75).coerceIn(5, 100),
+            pomodoroVolumePercent = p.getInt("pref_pomo_volume_pct", 35).coerceIn(5, 100),
+            autoSwitchOnRemoteStart = p.getBoolean("pref_timer_auto_switch_remote", true),
+            pauseOnAlarm = p.getBoolean("pref_timer_pause_on_alarm", false),
+            autoStartPomodoroBreaks = p.getBoolean("pref_pomo_auto_start_breaks", true)
+        )
+    }
+
+    fun setTimerSettings(context: Context, s: TimerSettings) {
+        prefs(context).edit()
+            .putString("pref_timer_sound_uri", s.timerSoundUri)
+            .putString("pref_pomo_transition_sound_uri", s.pomodoroTransitionSoundUri)
+            .putString("pref_pomo_complete_sound_uri", s.pomodoroCompleteSoundUri)
+            .putInt("pref_timer_volume_pct", s.timerVolumePercent.coerceIn(5, 100))
+            .putInt("pref_pomo_volume_pct", s.pomodoroVolumePercent.coerceIn(5, 100))
+            .putBoolean("pref_timer_auto_switch_remote", s.autoSwitchOnRemoteStart)
+            .putBoolean("pref_timer_pause_on_alarm", s.pauseOnAlarm)
+            .putBoolean("pref_pomo_auto_start_breaks", s.autoStartPomodoroBreaks)
+            .apply()
+    }
+
+    fun getSavedPomodoroTreeJson(context: Context): String =
+        prefs(context).getString("pref_pomodoro_saved_tree_json", "").orEmpty()
+
+    fun setSavedPomodoroTreeJson(context: Context, json: String) {
+        prefs(context).edit().putString("pref_pomodoro_saved_tree_json", json).apply()
+    }
+
+    fun getSavedPomodoroTotalMinutes(context: Context): Int =
+        prefs(context).getInt("pref_pomodoro_saved_total_min", 120).coerceIn(1, 720)
+
+    fun setSavedPomodoroTotalMinutes(context: Context, minutes: Int) {
+        prefs(context).edit().putInt("pref_pomodoro_saved_total_min", minutes.coerceIn(1, 720)).apply()
     }
 }

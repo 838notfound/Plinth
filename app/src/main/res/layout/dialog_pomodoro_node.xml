@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="8dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/timer_node_phase"
+        android:textColor="@color/plinth_text_secondary"
+        android:textSize="12sp" />
+
+    <RadioGroup
+        android:id="@+id/radio_node_phase"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:orientation="horizontal">
+
+        <RadioButton
+            android:id="@+id/radio_phase_focus"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="@string/timer_phase_focus" />
+
+        <RadioButton
+            android:id="@+id/radio_phase_break"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="20dp"
+            android:text="@string/timer_phase_break" />
+    </RadioGroup>
+
+    <EditText
+        android:id="@+id/edit_node_label"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:hint="@string/timer_node_label_hint"
+        android:inputType="textCapSentences"
+        android:maxLength="60"
+        android:singleLine="true" />
+
+    <EditText
+        android:id="@+id/edit_node_minutes"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:fontFeatureSettings="tnum"
+        android:hint="@string/timer_node_minutes_hint"
+        android:inputType="number"
+        android:maxLength="3"
+        android:singleLine="true" />
+</LinearLayout>

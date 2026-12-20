@@ -52,6 +52,7 @@ class AlarmWebServer(
     private val appContext = context.applicationContext
     private val repository = AlarmRepository(appContext)
     private val managementHandlers = ServerManagementHandlers(appContext)
+    private val timerHandlers = TimerApiHandlers(appContext)
     private val acceptExecutor = Executors.newSingleThreadExecutor()
     private val workerExecutor = Executors.newCachedThreadPool()
 
@@ -324,6 +325,70 @@ class AlarmWebServer(
             }
             "/api/v1/ambient/light" -> return if (req.method == "GET") {
                 managementHandlers.handleGetAmbientLight()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET")
+            }
+            "/api/v1/ui/page" -> return when (req.method) {
+                "GET" -> timerHandlers.handleGetPage()
+                "POST", "PUT", "PATCH" -> timerHandlers.handleSetPage(req.body)
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/timer" -> return if (req.method == "GET") {
+                timerHandlers.handleGetTimer()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET")
+            }
+            "/api/v1/timer/standard/start" -> return if (req.method == "POST") {
+                timerHandlers.handleStartStandard(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/pomodoro/plan" -> return if (req.method == "POST") {
+                timerHandlers.handlePlanPomodoro(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/pomodoro/start" -> return if (req.method == "POST") {
+                timerHandlers.handleStartPomodoro(req.body)
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/pomodoro/tree" -> return when (req.method) {
+                "PUT", "POST", "PATCH" -> timerHandlers.handleSavePomodoroTree(req.body)
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Use PUT or POST")
+            }
+            "/api/v1/timer/pause" -> return if (req.method == "POST") {
+                timerHandlers.handlePause()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/resume" -> return if (req.method == "POST") {
+                timerHandlers.handleResume()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/skip" -> return if (req.method == "POST") {
+                timerHandlers.handleSkip()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/reset" -> return if (req.method == "POST") {
+                timerHandlers.handleReset()
+            } else {
+                jsonError(405, "Method Not Allowed", "method_not_allowed", "Use POST")
+            }
+            "/api/v1/timer/settings" -> return when (req.method) {
+                "GET" -> timerHandlers.handleGetSettings()
+                "PUT", "PATCH" -> timerHandlers.handlePatchSettings(req.body)
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/timer/sessions" -> return when (req.method) {
+                "GET" -> timerHandlers.handleGetSessions()
+                "DELETE" -> timerHandlers.handleClearSessions()
+                else -> jsonError(405, "Method Not Allowed", "method_not_allowed", "Method not allowed")
+            }
+            "/api/v1/timer/sessions/export" -> return if (req.method == "GET") {
+                timerHandlers.handleExportSessions()
             } else {
                 jsonError(405, "Method Not Allowed", "method_not_allowed", "Use GET")
             }

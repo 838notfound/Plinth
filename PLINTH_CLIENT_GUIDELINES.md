@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm & Media Control API) (v1.2.0)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.0)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -614,7 +614,32 @@ Imports a `.plconf` JSON payload (max body `4 MB`). Any subset of `settings`, `a
 
 ---
 
-## 9. Error Format & Codes
+## 9. Countdown Timer, Pomodoro & Remote Page Switching API
+
+All timer/Pomodoro features and automatic remote screen switching are exposed under `/api/v1/timer*` and `/api/v1/ui/page`. Timers run independently of `AlarmManager` / `AlarmService`; when an alarm fires, any playing timer chime stops immediately and the timer only pauses if `pauseOnAlarm` is `true`.
+
+| Method & Path | Purpose |
+|---|---|
+| `GET /api/v1/timer` | Current timer/Pomodoro runtime snapshot (`mode`, `status`, `remainingMillis`, `activeTree`, `savedPomodoroTree`, `settings`, `sessionCount`, `currentPage`) |
+| `POST /api/v1/timer/standard/start` | Start standard countdown (`{"hours":0,"minutes":15,"seconds":0,"label":"Tea","autoSwitchPage":true}` or `durationSeconds`) |
+| `POST /api/v1/timer/pomodoro/plan` | Preview auto-divided Pomodoro segments for `{"totalMinutes":120}` (exact sum; e.g. `30 -> 25-(5)`, `120 -> 25-(5)-25-(5)-25-(10)-25`, `130 -> 25-(5)-25-(5)-30-(10)-30`) |
+| `POST /api/v1/timer/pomodoro/start` | Start Pomodoro from `{"segments":[...]}` or `{"totalMinutes":120}` (or saved tree if omitted), with optional `label` and `autoSwitchPage` |
+| `PUT /api/v1/timer/pomodoro/tree` | Save custom editable session tree (`{"segments":[{"id":"...","phase":"focus|break","durationMinutes":25,"label":"..."}]}`) |
+| `POST /api/v1/timer/pause` | Pause active countdown |
+| `POST /api/v1/timer/resume` | Resume paused countdown |
+| `POST /api/v1/timer/skip` | Skip current session/break (logged as `"skipped"`) |
+| `POST /api/v1/timer/reset` | Stop/reset active countdown (logged as `"cancelled"` if elapsed >= 1s) |
+| `GET /api/v1/timer/settings` | Read timer & Pomodoro sounds, volumes, and behavior settings |
+| `PATCH /api/v1/timer/settings` | Update `timerSoundUri`, `pomodoroTransitionSoundUri`, `pomodoroCompleteSoundUri` (`""` silent, `builtin:timer_chime`, `builtin:pomodoro_transition`, `builtin:pomodoro_complete`, `content://`, `file://`, or `/...`), `timerVolumePercent` (`5..100`), `pomodoroVolumePercent` (`5..100`, default `35`), `autoSwitchOnRemoteStart`, `pauseOnAlarm`, `autoStartPomodoroBreaks` |
+| `GET /api/v1/timer/sessions` | Retrieve saved JSON session history entries (no statistics UI) |
+| `GET /api/v1/timer/sessions/export` | Download `plinth-timer-sessions.json` as an attachment |
+| `DELETE /api/v1/timer/sessions` | Clear saved session history |
+| `GET /api/v1/ui/page` | Return active Plinth display page (`"timer"`, `"clock"`, `"calendar"`, or `"media"`) |
+| `POST /api/v1/ui/page` | Switch Plinth display remotely (`{"page":"timer","wake":true}`) |
+
+---
+
+## 10. Error Format & Codes
 
 Every error response uses JSON:
 ```json
@@ -639,7 +664,7 @@ Every error response uses JSON:
 
 ---
 
-## 10. Client Implementation Best Practices
+## 11. Client Implementation Best Practices
 
 ### Alarms & Settings
 1. **Always refetch after mutations (or refresh `/api/v1/alarms`, `/api/v1/settings`, and `/api/v1/status` together):** Alarms and settings can also be modified directly on the Plinth bedside screen, so refresh when returning to foreground.

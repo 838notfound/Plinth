@@ -374,6 +374,7 @@
   </div>
   <nav class="tabs">
     <button class="tab-btn active" id="tab-btn-alarms" onclick="switchTab('alarms')">Alarms</button>
+    <button class="tab-btn" id="tab-btn-timer" onclick="switchTab('timer')">Timer</button>
     <button class="tab-btn" id="tab-btn-calendar" onclick="switchTab('calendar')">Calendar Sync</button>
     <button class="tab-btn" id="tab-btn-settings" onclick="switchTab('settings')">Settings</button>
   </nav>
@@ -454,6 +455,146 @@
     </div>
 
     <div id="alarms-list"></div>
+  </section>
+
+  <!-- TAB 2: TIMER & POMODORO -->
+  <section id="tab-timer" class="hidden">
+    <div class="panel">
+      <div class="setting-row" style="padding-top:0;border-bottom:0;">
+        <div>
+          <h2 style="margin:0;">Active Timer &amp; Device Screen</h2>
+          <div class="setting-desc" id="timer-active-status">Idle</div>
+        </div>
+        <div style="font-size:34px;font-weight:300;font-variant-numeric:tabular-nums;" id="timer-live-display">00:00</div>
+      </div>
+      <div class="setting-desc" id="timer-active-formula" style="margin-bottom:10px;color:var(--accent);"></div>
+      <div class="inline-row" style="margin-top:0;">
+        <button type="button" class="outlined" id="btn-wtimer-pause" onclick="timerAction('pause')">Pause</button>
+        <button type="button" class="outlined" id="btn-wtimer-resume" onclick="timerAction('resume')">Resume</button>
+        <button type="button" class="outlined" id="btn-wtimer-skip" onclick="timerAction('skip')">Skip Segment</button>
+        <button type="button" class="danger" onclick="timerAction('reset')">Reset</button>
+      </div>
+      <div style="margin-top:14px;border-top:1px solid var(--divider);padding-top:12px;">
+        <div class="setting-desc" style="margin-bottom:6px;">Switch Plinth display screen (active: <span id="ui-page-current">clock</span>)</div>
+        <div class="inline-row" style="margin-top:0;">
+          <button type="button" class="outlined" onclick="switchDevicePage('timer')">Timer</button>
+          <button type="button" class="outlined" onclick="switchDevicePage('clock')">Clock</button>
+          <button type="button" class="outlined" onclick="switchDevicePage('calendar')">Calendar</button>
+          <button type="button" class="outlined" onclick="switchDevicePage('media')">Media</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Standard Countdown Timer</h2>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="std-hours">Hours</label>
+          <input id="std-hours" type="number" min="0" max="99" value="0">
+        </div>
+        <div class="form-row">
+          <label for="std-minutes">Minutes</label>
+          <input id="std-minutes" type="number" min="0" max="59" value="15">
+        </div>
+        <div class="form-row">
+          <label for="std-seconds">Seconds</label>
+          <input id="std-seconds" type="number" min="0" max="59" value="0">
+        </div>
+        <div class="form-row">
+          <label for="std-label">Label (optional)</label>
+          <input id="std-label" type="text" maxlength="80" placeholder="Timer">
+        </div>
+      </div>
+      <div class="inline-row" style="justify-content:space-between;">
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;">
+          <input id="std-autoswitch" type="checkbox" checked> Switch device to Timer page
+        </label>
+        <button type="button" class="primary" onclick="startStandardTimerWeb()">Start Timer</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Pomodoro Auto-Divider &amp; Session Tree</h2>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="pomo-total-min">Total study duration (minutes)</label>
+          <input id="pomo-total-min" type="number" min="1" max="720" value="120">
+        </div>
+        <div class="form-row">
+          <label for="pomo-label">Session label (optional)</label>
+          <input id="pomo-label" type="text" maxlength="80" placeholder="Study">
+        </div>
+      </div>
+      <div class="presets">
+        <button type="button" onclick="planPomodoroWeb(30)">30m</button>
+        <button type="button" onclick="planPomodoroWeb(60)">1h (60m)</button>
+        <button type="button" onclick="planPomodoroWeb(90)">90m</button>
+        <button type="button" onclick="planPomodoroWeb(120)">2h (120m)</button>
+        <button type="button" onclick="planPomodoroWeb(Number(document.getElementById('pomo-total-min').value))">Build Plan</button>
+      </div>
+      <div class="mono-box" id="pomo-formula-box" style="margin-top:10px;color:var(--accent);"></div>
+      <div id="pomo-tree-editor" style="margin-top:10px;"></div>
+      <div class="inline-row" style="justify-content:space-between;">
+        <div>
+          <button type="button" class="outlined" onclick="addPomoNode('focus')">+ Focus</button>
+          <button type="button" class="outlined" onclick="addPomoNode('break')">+ Break</button>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="outlined" onclick="savePomoTreeWeb()">Save Tree</button>
+          <button type="button" class="primary" onclick="startPomodoroWeb()">Start Pomodoro</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Timer &amp; Pomodoro Sounds</h2>
+      <div class="grid-2">
+        <div class="form-row">
+          <label for="tset-std-sound">Standard completion sound</label>
+          <select id="tset-std-sound"></select>
+        </div>
+        <div class="form-row">
+          <label for="tset-std-vol">Standard timer volume: <span id="tset-std-vol-val">75</span>%</label>
+          <input id="tset-std-vol" type="range" min="5" max="100" oninput="document.getElementById('tset-std-vol-val').textContent=this.value">
+        </div>
+        <div class="form-row">
+          <label for="tset-pomo-trans">Pomodoro transition sound</label>
+          <select id="tset-pomo-trans"></select>
+        </div>
+        <div class="form-row">
+          <label for="tset-pomo-comp">Pomodoro completion sound</label>
+          <select id="tset-pomo-comp"></select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="tset-pomo-vol">Pomodoro chime volume (quiet by default): <span id="tset-pomo-vol-val">35</span>%</label>
+        <input id="tset-pomo-vol" type="range" min="5" max="100" oninput="document.getElementById('tset-pomo-vol-val').textContent=this.value">
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Auto-start next Pomodoro session &amp; break seamlessly</div></div>
+        <label class="switch"><input id="tset-auto-breaks" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Auto-switch to Timer screen when started remotely</div></div>
+        <label class="switch"><input id="tset-auto-switch" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Pause timer while an alarm rings</div></div>
+        <label class="switch"><input id="tset-pause-alarm" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="actions-end">
+        <button type="button" class="primary" onclick="saveTimerSettingsWeb()">Save Timer Settings</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Session Log JSON Export</h2>
+      <div class="setting-desc" id="timer-sessions-info">0 recorded sessions</div>
+      <div class="inline-row">
+        <button type="button" class="outlined" onclick="exportTimerSessionsWeb()">Export Sessions JSON</button>
+        <button type="button" class="danger" onclick="clearTimerSessionsWeb()">Clear Log</button>
+      </div>
+    </div>
   </section>
 
   <!-- TAB 2: CALENDAR SYNC -->
@@ -947,7 +1088,7 @@ function showInfo(msg) {
 function switchTab(name) {
   activeTab = name;
   if (name !== "settings") stopLightWatch();
-  ["alarms", "calendar", "settings"].forEach(t => {
+  ["alarms", "timer", "calendar", "settings"].forEach(t => {
     document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
     document.getElementById("tab-btn-" + t).classList.toggle("active", t === name);
   });
@@ -1758,10 +1899,270 @@ async function importPlconf() {
   }
 }
 
+/* ---- TIMER & POMODORO TAB ---- */
+let timerCache = null;
+let timerAnchorAtMs = 0;
+let timerRemainingAtAnchor = 0;
+let pomoDraftTree = [];
+
+function formatCountdownWeb(ms) {
+  const safe = Math.max(0, Number(ms) || 0);
+  const totalSec = Math.ceil(safe / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return h + ":" + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+}
+
+function updateTimerTickWeb() {
+  if (!timerCache) return;
+  let rem = timerRemainingAtAnchor;
+  if (timerCache.status === "running") {
+    rem = Math.max(0, timerRemainingAtAnchor - (Date.now() - timerAnchorAtMs));
+  }
+  const el = document.getElementById("timer-live-display");
+  if (el) el.textContent = formatCountdownWeb(rem);
+}
+
+function renderPomoTreeEditor() {
+  const formula = pomoDraftTree.map(s => s.phase === "break" ? "(" + s.durationMinutes + ")" : String(s.durationMinutes)).join("-");
+  document.getElementById("pomo-formula-box").textContent = formula || "Empty";
+  const box = document.getElementById("pomo-tree-editor");
+  box.innerHTML = "";
+  pomoDraftTree.forEach((seg, idx) => {
+    const row = document.createElement("div");
+    row.style.cssText = "display:grid;grid-template-columns:100px 1fr 84px 68px;gap:8px;align-items:center;margin-bottom:6px;";
+    const phaseSel = document.createElement("select");
+    phaseSel.innerHTML = '<option value="focus">Focus</option><option value="break">Break</option>';
+    phaseSel.value = seg.phase;
+    phaseSel.onchange = () => { pomoDraftTree[idx].phase = phaseSel.value; renderPomoTreeEditor(); };
+
+    const lblIn = document.createElement("input");
+    lblIn.type = "text";
+    lblIn.maxLength = 60;
+    lblIn.value = seg.label || "";
+    lblIn.onchange = () => { pomoDraftTree[idx].label = lblIn.value; };
+
+    const durIn = document.createElement("input");
+    durIn.type = "number";
+    durIn.min = "1"; durIn.max = "240";
+    durIn.value = String(seg.durationMinutes);
+    durIn.onchange = () => {
+      pomoDraftTree[idx].durationMinutes = Math.max(1, Math.min(240, Number(durIn.value) || 1));
+      renderPomoTreeEditor();
+    };
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "danger";
+    delBtn.textContent = "Del";
+    delBtn.disabled = pomoDraftTree.length <= 1;
+    delBtn.onclick = () => { pomoDraftTree.splice(idx, 1); renderPomoTreeEditor(); };
+
+    row.appendChild(phaseSel);
+    row.appendChild(lblIn);
+    row.appendChild(durIn);
+    row.appendChild(delBtn);
+    box.appendChild(row);
+  });
+}
+
+function addPomoNode(phase) {
+  pomoDraftTree.push({
+    id: "seg_" + Date.now() + "_" + pomoDraftTree.length,
+    phase: phase,
+    durationMinutes: phase === "break" ? 5 : 25,
+    label: phase === "break" ? "Break" : "Focus"
+  });
+  renderPomoTreeEditor();
+}
+
+function populateTimerSoundSelects(soundsRes, settings) {
+  const builtinOpts = [
+    { uri: "builtin:pomodoro_transition", title: "Peaceful Bowl Transition (Default)" },
+    { uri: "builtin:pomodoro_complete", title: "Gentle Complete Chime (Default)" },
+    { uri: "builtin:timer_chime", title: "Plinth Timer Chime (Default)" },
+    { uri: "", title: "Silent" }
+  ];
+  const uploaded = (soundsRes.uploadedFiles || []).map(x => ({ uri: x.uri, title: "Uploaded: " + x.title }));
+  const sys = (soundsRes.systemTones || []).slice(0, 25).map(x => ({ uri: x.uri, title: x.title }));
+  const all = builtinOpts.concat(uploaded).concat(sys);
+
+  const pairs = [
+    ["tset-std-sound", settings.timerSoundUri],
+    ["tset-pomo-trans", settings.pomodoroTransitionSoundUri],
+    ["tset-pomo-comp", settings.pomodoroCompleteSoundUri]
+  ];
+  pairs.forEach(([id, val]) => {
+    const sel = document.getElementById(id);
+    sel.innerHTML = "";
+    all.forEach(o => {
+      const opt = document.createElement("option");
+      opt.value = o.uri;
+      opt.textContent = o.title;
+      sel.appendChild(opt);
+    });
+    sel.value = val !== undefined && val !== null ? val : "";
+  });
+}
+
+function applyTimerSnapshot(t) {
+  timerCache = t;
+  timerRemainingAtAnchor = Number(t.remainingMillis) || 0;
+  timerAnchorAtMs = Date.now();
+  const statusText = t.status.toUpperCase() + (t.label ? " · " + t.label : "") +
+    (t.mode === "pomodoro" && t.activeTree && t.activeTree.length ? " (" + (t.activeSegmentIndex + 1) + "/" + t.activeTree.length + ")" : "");
+  document.getElementById("timer-active-status").textContent = statusText;
+  document.getElementById("timer-active-formula").textContent = t.activeFormula || "";
+  document.getElementById("ui-page-current").textContent = t.currentPage || "clock";
+  document.getElementById("timer-sessions-info").textContent = (t.sessionCount || 0) + " recorded sessions";
+
+  document.getElementById("btn-wtimer-pause").disabled = t.status !== "running";
+  document.getElementById("btn-wtimer-resume").disabled = t.status !== "paused";
+  document.getElementById("btn-wtimer-skip").disabled = (t.status !== "running" && t.status !== "paused");
+
+  if (t.savedPomodoroTree && t.savedPomodoroTree.length) {
+    pomoDraftTree = t.savedPomodoroTree.map(s => Object.assign({}, s));
+    document.getElementById("pomo-total-min").value = String(t.savedPomodoroTotalMinutes || 120);
+    renderPomoTreeEditor();
+  }
+  const s = t.settings || {};
+  document.getElementById("tset-std-vol").value = String(s.timerVolumePercent || 75);
+  document.getElementById("tset-std-vol-val").textContent = String(s.timerVolumePercent || 75);
+  document.getElementById("tset-pomo-vol").value = String(s.pomodoroVolumePercent || 35);
+  document.getElementById("tset-pomo-vol-val").textContent = String(s.pomodoroVolumePercent || 35);
+  document.getElementById("tset-auto-breaks").checked = s.autoStartPomodoroBreaks !== false;
+  document.getElementById("tset-auto-switch").checked = s.autoSwitchOnRemoteStart !== false;
+  document.getElementById("tset-pause-alarm").checked = !!s.pauseOnAlarm;
+  updateTimerTickWeb();
+}
+
+async function refreshTimerTab() {
+  await refreshStatusHeader();
+  const [snap, sounds] = await Promise.all([api("/api/v1/timer"), api("/api/v1/sounds")]);
+  populateTimerSoundSelects(sounds, snap.settings || {});
+  applyTimerSnapshot(snap);
+}
+
+async function startStandardTimerWeb() {
+  try {
+    showError("");
+    const payload = {
+      hours: Number(document.getElementById("std-hours").value) || 0,
+      minutes: Number(document.getElementById("std-minutes").value) || 0,
+      seconds: Number(document.getElementById("std-seconds").value) || 0,
+      label: document.getElementById("std-label").value.trim(),
+      autoSwitchPage: document.getElementById("std-autoswitch").checked
+    };
+    const snap = await api("/api/v1/timer/standard/start", { method: "POST", body: JSON.stringify(payload) });
+    applyTimerSnapshot(snap);
+    showInfo("Started countdown timer.");
+  } catch (e) { showError(e.message); }
+}
+
+async function planPomodoroWeb(totalMinutes) {
+  try {
+    showError("");
+    document.getElementById("pomo-total-min").value = String(totalMinutes);
+    const res = await api("/api/v1/timer/pomodoro/plan", { method: "POST", body: JSON.stringify({ totalMinutes }) });
+    pomoDraftTree = res.segments || [];
+    renderPomoTreeEditor();
+  } catch (e) { showError(e.message); }
+}
+
+async function savePomoTreeWeb() {
+  try {
+    showError("");
+    const snap = await api("/api/v1/timer/pomodoro/tree", { method: "PUT", body: JSON.stringify({ segments: pomoDraftTree }) });
+    applyTimerSnapshot(snap);
+    showInfo("Saved Pomodoro session tree.");
+  } catch (e) { showError(e.message); }
+}
+
+async function startPomodoroWeb() {
+  try {
+    showError("");
+    const payload = {
+      segments: pomoDraftTree,
+      label: document.getElementById("pomo-label").value.trim(),
+      autoSwitchPage: document.getElementById("std-autoswitch").checked
+    };
+    const snap = await api("/api/v1/timer/pomodoro/start", { method: "POST", body: JSON.stringify(payload) });
+    applyTimerSnapshot(snap);
+    showInfo("Started Pomodoro sequence.");
+  } catch (e) { showError(e.message); }
+}
+
+async function timerAction(action) {
+  try {
+    showError("");
+    const snap = await api("/api/v1/timer/" + action, { method: "POST", body: "{}" });
+    applyTimerSnapshot(snap);
+  } catch (e) { showError(e.message); }
+}
+
+async function switchDevicePage(page) {
+  try {
+    showError("");
+    const res = await api("/api/v1/ui/page", { method: "POST", body: JSON.stringify({ page, wake: true }) });
+    document.getElementById("ui-page-current").textContent = res.page;
+    showInfo("Switched Plinth display to " + res.page + ".");
+  } catch (e) { showError(e.message); }
+}
+
+async function saveTimerSettingsWeb() {
+  try {
+    showError("");
+    const payload = {
+      timerSoundUri: document.getElementById("tset-std-sound").value,
+      pomodoroTransitionSoundUri: document.getElementById("tset-pomo-trans").value,
+      pomodoroCompleteSoundUri: document.getElementById("tset-pomo-comp").value,
+      timerVolumePercent: Number(document.getElementById("tset-std-vol").value),
+      pomodoroVolumePercent: Number(document.getElementById("tset-pomo-vol").value),
+      autoStartPomodoroBreaks: document.getElementById("tset-auto-breaks").checked,
+      autoSwitchOnRemoteStart: document.getElementById("tset-auto-switch").checked,
+      pauseOnAlarm: document.getElementById("tset-pause-alarm").checked
+    };
+    await api("/api/v1/timer/settings", { method: "PATCH", body: JSON.stringify(payload) });
+    showInfo("Saved timer & Pomodoro settings.");
+  } catch (e) { showError(e.message); }
+}
+
+async function exportTimerSessionsWeb() {
+  try {
+    showError("");
+    const headers = {};
+    const pin = getPin();
+    if (pin) headers["X-Plinth-Pin"] = pin;
+    const res = await fetch("/api/v1/timer/sessions/export", { headers });
+    if (!res.ok) throw new Error("Export failed (HTTP " + res.status + ")");
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "plinth-timer-sessions.json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 200);
+    showInfo("Downloaded plinth-timer-sessions.json.");
+  } catch (e) { showError(e.message); }
+}
+
+async function clearTimerSessionsWeb() {
+  if (!confirm("Delete all recorded timer and Pomodoro session history from Plinth?")) return;
+  try {
+    showError("");
+    await api("/api/v1/timer/sessions", { method: "DELETE" });
+    await refreshTimerTab();
+    showInfo("Cleared session log.");
+  } catch (e) { showError(e.message); }
+}
+
 async function refreshCurrentTab() {
   try {
     showError("");
     if (activeTab === "alarms") await refreshAlarmsTab();
+    else if (activeTab === "timer") await refreshTimerTab();
     else if (activeTab === "calendar") await refreshCalendarTab();
     else if (activeTab === "settings") await refreshSettingsTab();
   } catch (e) {
@@ -1771,8 +2172,13 @@ async function refreshCurrentTab() {
 
 refreshCurrentTab();
 setInterval(() => {
+  if (activeTab === "timer") updateTimerTickWeb();
+}, 250);
+setInterval(() => {
   if (activeTab === "alarms" && document.getElementById("editor-panel").classList.contains("hidden")) {
     refreshAlarmsTab().catch(() => {});
+  } else if (activeTab === "timer") {
+    refreshTimerTab().catch(() => {});
   } else {
     refreshStatusHeader().catch(() => {});
   }

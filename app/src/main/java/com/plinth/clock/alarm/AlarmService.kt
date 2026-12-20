@@ -25,6 +25,7 @@ import androidx.core.app.NotificationCompat
 import com.plinth.clock.R
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.prefs.PlinthPrefs
+import com.plinth.clock.timer.TimerEngine
 import com.plinth.clock.ui.AlarmRingActivity
 import com.plinth.clock.ui.ClockActivity
 import java.io.File
@@ -114,6 +115,7 @@ class AlarmService : Service() {
     private fun startAlarm(alarm: AlarmItem) {
         cleanupMediaAndVibrator()
         activeAlarm = alarm
+        TimerEngine.onAlarmStarted(this)
         BacklightController.forceRestoreOnAlarm(this)
 
         val notification = buildNotification(alarm)
