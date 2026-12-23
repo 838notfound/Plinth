@@ -14,8 +14,9 @@ import java.io.FileInputStream
 import kotlin.math.pow
 
 /**
- * Plays gentle one-shot completion/transition chimes for timers and Pomodoro sessions.
- * Uses transient ducking audio focus so music dips gently and alarms always take priority.
+ * Plays transition chimes (one-shot) and completion rings (optionally looping until dismissed)
+ * for timers and Pomodoro sessions. Uses transient ducking audio focus so music dips gently
+ * and alarms always take priority.
  */
 object TimerAudioPlayer {
 
@@ -28,12 +29,13 @@ object TimerAudioPlayer {
         context: Context,
         soundSpec: String,
         volumePercent: Int,
-        fallbackRawRes: Int = R.raw.pomodoro_transition
-    ) {
+        fallbackRawRes: Int = R.raw.pomodoro_transition,
+        loop: Boolean = false
+    ): Boolean {
         stop()
         if (soundSpec.isEmpty()) {
             // Explicitly silent.
-            return
+            return false
         }
 
         val appContext = context.applicationContext
@@ -59,11 +61,12 @@ object TimerAudioPlayer {
 
         requestDuckingFocus(appContext)
         for (source in candidates) {
-            if (tryPlaySource(appContext, source, linearVol)) {
-                return
+            if (tryPlaySource(appContext, source, linearVol, loop)) {
+                return true
             }
         }
         abandonFocus()
+        return false
     }
 
     @Synchronized
@@ -92,7 +95,7 @@ object TimerAudioPlayer {
         else -> StorageAudioHelper.resolveSoundTitle(context, soundSpec)
     }
 
-    private fun tryPlaySource(context: Context, source: Any, volume: Float): Boolean {
+    private fun tryPlaySource(context: Context, source: Any, volume: Float, loop: Boolean): Boolean {
         val player = MediaPlayer()
         return try {
             val attrs = AudioAttributes.Builder()
@@ -119,7 +122,7 @@ object TimerAudioPlayer {
                 }
                 else -> return false
             }
-            player.isLooping = false
+            player.isLooping = loop
             player.prepare()
             player.setVolume(volume, volume)
             player.setOnCompletionListener { finished ->

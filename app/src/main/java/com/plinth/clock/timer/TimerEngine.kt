@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.plinth.clock.R
+import com.plinth.clock.alarm.AlarmService
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import java.util.UUID
@@ -160,13 +161,15 @@ object TimerEngine {
                 activeScheduleId = "",
                 activeSegmentIndex = 0,
                 activeTree = emptyList(),
-                lastCompletedLabel = ""
+                lastCompletedLabel = "",
+                isRinging = false
             )
             state
         }
 
         previousToLog?.let { appendRecordAndRefreshCount(app, it) }
         mainHandler.removeCallbacks(autoReturnToClockRunnable)
+        TimerAudioPlayer.stop()
         scheduleCompletion(safeDur)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -219,13 +222,15 @@ object TimerEngine {
                 activeScheduleId = UUID.randomUUID().toString(),
                 activeSegmentIndex = 0,
                 activeTree = resolvedTree.toList(),
-                lastCompletedLabel = ""
+                lastCompletedLabel = "",
+                isRinging = false
             )
             state
         }
 
         previousToLog?.let { appendRecordAndRefreshCount(app, it) }
         mainHandler.removeCallbacks(autoReturnToClockRunnable)
+        TimerAudioPlayer.stop()
         scheduleCompletion(firstDurMs)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -250,7 +255,8 @@ object TimerEngine {
                 status = TimerStatus.PAUSED,
                 remainingAtAnchorMillis = remaining,
                 anchorRealtimeMs = nowRt,
-                activeSegmentElapsedPausedMs = state.activeSegmentElapsedPausedMs + elapsedThisRun
+                activeSegmentElapsedPausedMs = state.activeSegmentElapsedPausedMs + elapsedThisRun,
+                isRinging = false
             )
             state
         }
@@ -274,7 +280,8 @@ object TimerEngine {
             remaining = state.remainingAtAnchorMillis.coerceAtLeast(1_000L)
             state = state.copy(
                 status = TimerStatus.RUNNING,
-                anchorRealtimeMs = nowRt
+                anchorRealtimeMs = nowRt,
+                isRinging = false
             )
             state
         }
@@ -313,7 +320,8 @@ object TimerEngine {
                     anchorRealtimeMs = nowRt,
                     segmentStartedWallMs = nowWall,
                     activeSegmentElapsedPausedMs = 0L,
-                    activeSegmentIndex = nextIndex
+                    activeSegmentIndex = nextIndex,
+                    isRinging = false
                 )
             } else {
                 completedSequence = true
@@ -328,7 +336,8 @@ object TimerEngine {
                     activeScheduleId = "",
                     activeSegmentIndex = 0,
                     activeTree = emptyList(),
-                    lastCompletedLabel = doneLabel
+                    lastCompletedLabel = doneLabel,
+                    isRinging = false
                 )
             }
             state
@@ -352,8 +361,10 @@ object TimerEngine {
         val nowRt = SystemClock.elapsedRealtime()
         val nowWall = System.currentTimeMillis()
         val recordToLog: TimerSessionRecord?
+        val wasCompletedRinging: Boolean
 
         val snap = synchronized(lock) {
+            wasCompletedRinging = state.status == TimerStatus.COMPLETED && state.isRinging
             recordToLog = buildSessionRecordLocked(nowRt, nowWall, "cancelled")
             clearPauseTrackingLocked()
             state = state.copy(
@@ -367,7 +378,8 @@ object TimerEngine {
                 activeScheduleId = "",
                 activeSegmentIndex = 0,
                 activeTree = emptyList(),
-                lastCompletedLabel = ""
+                lastCompletedLabel = "",
+                isRinging = false
             )
             state
         }
@@ -378,22 +390,30 @@ object TimerEngine {
         recordToLog?.let { appendRecordAndRefreshCount(app, it) }
         TimerService.syncState(app, snap)
         notifyUpdated(app)
+        if (wasCompletedRinging && currentPageKey == "timer") {
+            requestSwitchPage(app, "clock", wake = false)
+        }
         return getSnapshot(app)
     }
 
     /**
      * Invoked by AlarmService when an alarm begins ringing.
-     * Immediately silences any active timer chime so it never clashes with the alarm,
-     * and pauses the countdown only if the user explicitly enabled `pauseOnAlarm`.
+     * Immediately silences any active timer chime or looping timer ring so it never clashes with the alarm,
+     * dismisses a completed looping timer, and pauses a running countdown only if `pauseOnAlarm` is enabled.
      */
     fun onAlarmStarted(context: Context) {
         TimerAudioPlayer.stop()
         ensureInitialized(context)
-        val shouldPause = synchronized(lock) {
-            state.settings.pauseOnAlarm && state.status == TimerStatus.RUNNING
+        val action = synchronized(lock) {
+            when {
+                state.status == TimerStatus.COMPLETED && state.isRinging -> "dismiss_ringing"
+                state.settings.pauseOnAlarm && state.status == TimerStatus.RUNNING -> "pause"
+                else -> "none"
+            }
         }
-        if (shouldPause) {
-            pause(context)
+        when (action) {
+            "dismiss_ringing" -> reset(context)
+            "pause" -> pause(context)
         }
     }
 
@@ -447,7 +467,8 @@ object TimerEngine {
                     anchorRealtimeMs = nowRt,
                     segmentStartedWallMs = nowWall,
                     activeSegmentElapsedPausedMs = 0L,
-                    activeSegmentIndex = nextIndex
+                    activeSegmentIndex = nextIndex,
+                    isRinging = false
                 )
                 if (autoStart) {
                     nextDurationMs = nextDurMs
@@ -470,7 +491,8 @@ object TimerEngine {
                     status = TimerStatus.COMPLETED,
                     remainingAtAnchorMillis = 0L,
                     anchorRealtimeMs = nowRt,
-                    lastCompletedLabel = doneLabel
+                    lastCompletedLabel = doneLabel,
+                    isRinging = false
                 )
             }
             state
@@ -480,11 +502,46 @@ object TimerEngine {
         if (nextDurationMs != null) {
             mainHandler.removeCallbacks(autoReturnToClockRunnable)
             scheduleCompletion(nextDurationMs!!)
-        } else if (snap.status == TimerStatus.COMPLETED) {
-            mainHandler.removeCallbacks(autoReturnToClockRunnable)
-            mainHandler.postDelayed(autoReturnToClockRunnable, AUTO_RETURN_AFTER_COMPLETE_MS)
+            TimerAudioPlayer.playSound(app, soundToPlay, volumePct, fallbackRaw, loop = false)
+            TimerService.syncState(app, snap)
+            notifyUpdated(app)
+            return
         }
-        TimerAudioPlayer.playSound(app, soundToPlay, volumePct, fallbackRaw)
+
+        if (snap.status == TimerStatus.COMPLETED) {
+            val didPlay = TimerAudioPlayer.playSound(app, soundToPlay, volumePct, fallbackRaw, loop = true)
+            mainHandler.removeCallbacks(autoReturnToClockRunnable)
+            if (didPlay) {
+                val ringingSnap = synchronized(lock) {
+                    if (state.status != TimerStatus.COMPLETED) {
+                        null
+                    } else {
+                        state = state.copy(isRinging = true)
+                        state
+                    }
+                }
+                if (ringingSnap == null) {
+                    TimerAudioPlayer.stop()
+                    return
+                }
+                val autoDismissMs = AlarmService.computeAutoDismissTimeoutMs(
+                    PlinthPrefs.getAlarmAutoDismissMinutes(app)
+                )
+                if (autoDismissMs != null) {
+                    mainHandler.postDelayed(autoReturnToClockRunnable, autoDismissMs)
+                }
+                TimerService.syncState(app, ringingSnap)
+                notifyUpdated(app)
+                requestSwitchPage(app, "timer", wake = true)
+            } else {
+                mainHandler.postDelayed(autoReturnToClockRunnable, AUTO_RETURN_AFTER_COMPLETE_MS)
+                TimerService.syncState(app, snap)
+                notifyUpdated(app)
+            }
+            return
+        }
+
+        TimerAudioPlayer.playSound(app, soundToPlay, volumePct, fallbackRaw, loop = false)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
     }
@@ -503,10 +560,12 @@ object TimerEngine {
                 activeScheduleId = "",
                 activeSegmentIndex = 0,
                 activeTree = emptyList(),
-                lastCompletedLabel = ""
+                lastCompletedLabel = "",
+                isRinging = false
             )
             state
         }
+        TimerAudioPlayer.stop()
         TimerService.syncState(app, snap)
         notifyUpdated(app)
         if (currentPageKey == "timer") {

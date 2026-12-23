@@ -70,7 +70,7 @@ Plinth has **four main screens** you can swipe left and right between:
 0. **Countdown Timer & Pomodoro** *(left of the clock, stays in landscape)*
    - Standard countdown timer with **hours, minutes, and seconds** input plus quick presets.
    - **Pomodoro auto-divider & session tree:** enter a total study duration (such as `30m`, `90m`, or `2h`) to automatically generate a focus/break schedule (e.g., `25-(5)`, `25-(5)-25-(10)-25`, `25-(5)-25-(5)-25-(10)-25`), customize every session and break length in the tree, skip the active segment at any time, and hear one gentle peaceful chime on seamless transitions.
-   - Displays a small current-time clock while a timer runs, saves every session (with pause intervals/durations and skip timestamps) into one unified `Plinth/Exports/plinth-timer-sessions.json` file, yields cleanly to alarms, and is fully controllable (including automatic screen switching) from the LAN Web UI and REST API.
+   - Displays a small current-time clock while a timer runs, loops the completion sound after a standard timer or the final Pomodoro block until dismissed (matching your alarm auto-dismiss duration), saves every session (with pause intervals/durations and skip timestamps) into one unified `Plinth/Exports/plinth-timer-sessions.json` file, yields cleanly to alarms, and is fully controllable (including automatic screen switching) from the LAN Web UI and REST API.
 
 1. **Desk Clock** *(stays in landscape)*
    - Giant time display (`12-hour` or `24-hour`, with optional seconds) alongside the day, date, your next scheduled alarm, and today's upcoming event.
@@ -329,7 +329,7 @@ Plinth exposes a straightforward JSON REST API under `/api/v1/*` with optional P
 
 ### Stack & Targets
 - **Language & UI:** Kotlin, classic Android XML Views, ViewBinding — strictly styled to **Android 7 Material Design 1** (no Jetpack Compose, no Material 3, no GMS)
-- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.2`)
+- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.3`)
 - **Tooling:** Gradle `8.9`, AGP `8.5.2`, Kotlin `1.9.25`, Java `17`
 - **Dependencies:** Standard AndroidX libraries (`appcompat`, `core-ktx`, `preference-ktx`, `constraintlayout`, `recyclerview`, `viewpager2`) and `material:1.4.0` (used solely for the classic `FloatingActionButton`)
 - **Companion API Spec:** [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md)

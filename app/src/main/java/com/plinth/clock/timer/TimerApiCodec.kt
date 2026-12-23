@@ -47,6 +47,7 @@ object TimerApiCodec {
             put("settings", settingsToJson(snap.settings))
             put("lastCompletedLabel", snap.lastCompletedLabel)
             put("sessionCount", snap.sessionCount)
+            put("isRinging", snap.isRinging)
             put("currentPage", currentPage)
         }
     }

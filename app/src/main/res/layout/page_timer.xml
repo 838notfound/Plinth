@@ -751,6 +751,7 @@
                     android:progress="0" />
 
                 <LinearLayout
+                    android:id="@+id/panel_timer_controls_row"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
@@ -790,6 +791,26 @@
                         android:src="@drawable/ic_skip_next"
                         app:tint="@color/plinth_text_primary" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btn_timer_dismiss"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/bg_ring_dismiss"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="sans-serif-medium"
+                    android:gravity="center"
+                    android:letterSpacing="0.14"
+                    android:minWidth="168dp"
+                    android:paddingStart="32dp"
+                    android:paddingEnd="32dp"
+                    android:text="@string/alarm_action_dismiss"
+                    android:textAllCaps="true"
+                    android:textColor="#212121"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <View

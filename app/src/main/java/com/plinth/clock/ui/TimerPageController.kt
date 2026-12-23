@@ -161,6 +161,10 @@ class TimerPageController(
             }
         }
 
+        binding.btnTimerDismiss.setOnClickListener {
+            TimerEngine.reset(context)
+        }
+
         // Header actions
         binding.btnTimerSettings.setOnClickListener { showTimerSettingsDialog() }
         binding.btnTimerExport.setOnClickListener { exportSessionsJson() }
@@ -170,6 +174,7 @@ class TimerPageController(
         accentColor = color
         (binding.btnStdStart.background.mutate() as? GradientDrawable)?.setColor(color)
         (binding.btnPomoStart.background.mutate() as? GradientDrawable)?.setColor(color)
+        (binding.btnTimerDismiss.background.mutate() as? GradientDrawable)?.setColor(color)
         binding.textPomoFormulaPreview.setTextColor(color)
         binding.btnTreeAddFocus.setTextColor(color)
         binding.btnTimerPlayPause.imageTintList = ColorStateList.valueOf(color)
@@ -210,10 +215,17 @@ class TimerPageController(
         val isPomodoro = snap.mode == TimerMode.POMODORO && snap.activeTree.isNotEmpty()
         binding.panelActiveTree.visibility = if (isPomodoro) View.VISIBLE else View.GONE
         binding.dividerActiveTree.visibility = if (isPomodoro) View.VISIBLE else View.GONE
+        val isRinging = snap.status == TimerStatus.COMPLETED && snap.isRinging
+        binding.panelTimerControlsRow.visibility = if (isRinging) View.GONE else View.VISIBLE
+        binding.btnTimerDismiss.visibility = if (isRinging) View.VISIBLE else View.GONE
         binding.btnTimerSkip.visibility = if (snap.status == TimerStatus.COMPLETED) View.INVISIBLE else View.VISIBLE
 
         val mutedColor = ContextCompat.getColor(context, R.color.plinth_text_muted)
         when {
+            isRinging -> {
+                binding.textTimerPhaseBadge.setText(R.string.timer_badge_ringing)
+                binding.textTimerPhaseBadge.setTextColor(accentColor)
+            }
             snap.status == TimerStatus.COMPLETED -> {
                 binding.textTimerPhaseBadge.setText(R.string.timer_badge_complete)
                 binding.textTimerPhaseBadge.setTextColor(accentColor)

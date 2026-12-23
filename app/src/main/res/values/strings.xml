@@ -302,8 +302,11 @@
     <string name="timer_status_complete">Complete</string>
     <string name="timer_badge_standard">Countdown</string>
     <string name="timer_badge_complete">Done</string>
+    <string name="timer_badge_ringing">Time\'s up</string>
     <string name="timer_badge_pomo_fmt">%1$s · %2$d of %3$d</string>
     <string name="timer_channel_name">Active timer</string>
+    <string name="timer_ringing_channel_name">Timer ringing</string>
+    <string name="timer_ringing_notification_text">Time\'s up — tap Dismiss to stop</string>
     <string name="timer_export_json">Export sessions JSON</string>
     <string name="timer_export_saved">Saved sessions JSON: %1$s</string>
     <string name="timer_export_failed">Failed exporting sessions: %1$s</string>

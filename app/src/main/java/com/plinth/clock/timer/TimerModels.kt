@@ -103,7 +103,8 @@ data class TimerRuntimeSnapshot(
     val savedPomodoroTotalMinutes: Int = 120,
     val settings: TimerSettings = TimerSettings(),
     val lastCompletedLabel: String = "",
-    val sessionCount: Int = 0
+    val sessionCount: Int = 0,
+    val isRinging: Boolean = false
 ) {
     fun computeRemainingMillis(nowRealtimeMs: Long): Long {
         return when (status) {

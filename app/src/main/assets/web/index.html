@@ -472,7 +472,7 @@
         <button type="button" class="outlined" id="btn-wtimer-pause" onclick="timerAction('pause')">Pause</button>
         <button type="button" class="outlined" id="btn-wtimer-resume" onclick="timerAction('resume')">Resume</button>
         <button type="button" class="outlined" id="btn-wtimer-skip" onclick="timerAction('skip')">Skip Segment</button>
-        <button type="button" class="danger" onclick="timerAction('reset')">Reset</button>
+        <button type="button" class="danger" id="btn-wtimer-reset" onclick="timerAction('reset')">Reset</button>
       </div>
       <div style="margin-top:14px;border-top:1px solid var(--divider);padding-top:12px;">
         <div class="setting-desc" style="margin-bottom:6px;">Switch Plinth display screen (active: <span id="ui-page-current">clock</span>)</div>
@@ -2011,7 +2011,7 @@ function applyTimerSnapshot(t) {
   timerCache = t;
   timerRemainingAtAnchor = Number(t.remainingMillis) || 0;
   timerAnchorAtMs = Date.now();
-  const statusText = t.status.toUpperCase() + (t.label ? " · " + t.label : "") +
+  const statusText = t.status.toUpperCase() + (t.isRinging ? " (RINGING)" : "") + (t.label ? " · " + t.label : "") +
     (t.mode === "pomodoro" && t.activeTree && t.activeTree.length ? " (" + (t.activeSegmentIndex + 1) + "/" + t.activeTree.length + ")" : "");
   document.getElementById("timer-active-status").textContent = statusText;
   document.getElementById("timer-active-formula").textContent = t.activeFormula || "";
@@ -2022,6 +2022,8 @@ function applyTimerSnapshot(t) {
   document.getElementById("btn-wtimer-pause").disabled = t.status !== "running";
   document.getElementById("btn-wtimer-resume").disabled = t.status !== "paused";
   document.getElementById("btn-wtimer-skip").disabled = (t.status !== "running" && t.status !== "paused");
+  const resetBtn = document.getElementById("btn-wtimer-reset");
+  if (resetBtn) resetBtn.textContent = (t.status === "completed" && t.isRinging) ? "Dismiss" : "Reset";
 
   if (t.savedPomodoroTree && t.savedPomodoroTree.length) {
     pomoDraftTree = t.savedPomodoroTree.map(s => Object.assign({}, s));
