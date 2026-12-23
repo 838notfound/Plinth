@@ -33,6 +33,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.widget.TextViewCompat
 import androidx.viewpager2.widget.ViewPager2
 import com.plinth.clock.R
 import com.plinth.clock.alarm.AlarmScheduler
@@ -118,6 +119,7 @@ class ClockActivity : AppCompatActivity() {
     private var lastObservedMediaTrackKey = ""
     private var lastObservedMediaPlaying = false
     private var isPausedCollapsePending = false
+    private var pendingClockAutoSizeListener: View.OnLayoutChangeListener? = null
 
     private val storagePermLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -1377,6 +1379,8 @@ class ClockActivity : AppCompatActivity() {
             val trackChangedWhileActive = state.active && trackKey != lastObservedMediaTrackKey
             if (!state.active || startedPlaying || trackChangedWhileActive) {
                 clockMediaDismissed = false
+                mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
+                isPausedCollapsePending = false
             }
         }
         lastObservedMediaTrackKey = trackKey
@@ -1384,6 +1388,20 @@ class ClockActivity : AppCompatActivity() {
 
         val nowRt = MediaPlaybackStore.currentRealtimeMs()
         mediaController.render(state, nowRt)
+
+        val pausedRemainingMs = if (state.active && !state.isPlaying && !clockMediaDismissed) {
+            val elapsedPausedMs = if (state.updatedAtWallMs > 0L) {
+                (System.currentTimeMillis() - state.updatedAtWallMs).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            (PAUSED_COLLAPSE_DELAY_MS - elapsedPausedMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        if (state.active && !state.isPlaying && !clockMediaDismissed && pausedRemainingMs == 0L) {
+            clockMediaDismissed = true
+        }
 
         val showClockMedia = state.active && !clockMediaDismissed
         applyClockSplit(showClockMedia)
@@ -1394,7 +1412,7 @@ class ClockActivity : AppCompatActivity() {
                 isPausedCollapsePending = false
             } else if (!isPausedCollapsePending) {
                 isPausedCollapsePending = true
-                mainHandler.postDelayed(collapsePausedClockMediaRunnable, PAUSED_COLLAPSE_DELAY_MS)
+                mainHandler.postDelayed(collapsePausedClockMediaRunnable, pausedRemainingMs)
             }
         } else {
             mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
@@ -1410,10 +1428,15 @@ class ClockActivity : AppCompatActivity() {
 
     private fun applyClockSplit(showMedia: Boolean) {
         val targetPercent = if (showMedia) 0.50f else 0.62f
+        val mediaWasVisible = clockPageBinding.panelClockMedia.visibility == View.VISIBLE
         val lp = clockPageBinding.zoneGuideline.layoutParams as? ConstraintLayout.LayoutParams
-        if (lp != null && abs(lp.guidePercent - targetPercent) > 0.001f) {
+        val splitChanged = lp != null && abs(lp.guidePercent - targetPercent) > 0.001f
+        if (splitChanged && lp != null) {
             lp.guidePercent = targetPercent
             clockPageBinding.zoneGuideline.layoutParams = lp
+            clockPageBinding.zoneGuideline.requestLayout()
+            clockPageBinding.primaryClockZone.requestLayout()
+            clockPageBinding.clockContentContainer.requestLayout()
         }
 
         if (showMedia) {
@@ -1435,6 +1458,54 @@ class ClockActivity : AppCompatActivity() {
                 clockPageBinding.panelIdleInfo.animate().alpha(1f).setDuration(160L).start()
             }
         }
+
+        if (splitChanged) {
+            scheduleClockAutoSizeRetrigger()
+        } else if (!showMedia && mediaWasVisible) {
+            clockPageBinding.textClockTime.post { retriggerClockAutoSizeNow() }
+        }
+    }
+
+    private fun scheduleClockAutoSizeRetrigger() {
+        val zone = clockPageBinding.primaryClockZone
+        pendingClockAutoSizeListener?.let { zone.removeOnLayoutChangeListener(it) }
+        val listener = object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(
+                v: View,
+                left: Int,
+                top: Int,
+                right: Int,
+                bottom: Int,
+                oldLeft: Int,
+                oldTop: Int,
+                oldRight: Int,
+                oldBottom: Int
+            ) {
+                v.removeOnLayoutChangeListener(this)
+                if (pendingClockAutoSizeListener === this) {
+                    pendingClockAutoSizeListener = null
+                }
+                clockPageBinding.textClockTime.post { retriggerClockAutoSizeNow() }
+            }
+        }
+        pendingClockAutoSizeListener = listener
+        zone.addOnLayoutChangeListener(listener)
+    }
+
+    private fun retriggerClockAutoSizeNow() {
+        val tv = clockPageBinding.textClockTime
+        if (tv.width <= 0) return
+        TextViewCompat.setAutoSizeTextTypeWithDefaults(tv, TextViewCompat.AUTO_SIZE_TEXT_TYPE_NONE)
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, CLOCK_MAX_TEXT_SIZE_SP)
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
+            tv,
+            CLOCK_MIN_TEXT_SIZE_SP,
+            CLOCK_MAX_TEXT_SIZE_SP.toInt(),
+            CLOCK_AUTO_SIZE_STEP_SP,
+            TypedValue.COMPLEX_UNIT_SP
+        )
+        tv.requestLayout()
+        tv.invalidate()
     }
 
     private fun renderClockMediaPanel(state: MediaPlaybackState, nowRt: Long) {
@@ -1565,7 +1636,10 @@ class ClockActivity : AppCompatActivity() {
         private const val DISPLAY_FADE_ON_MS = 450L
         private const val MIN_WINDOW_BRIGHTNESS = 0.01f
         private const val BURN_IN_INTERVAL_MS = 60_000L
-        private const val PAUSED_COLLAPSE_DELAY_MS = 180_000L
+        private const val PAUSED_COLLAPSE_DELAY_MS = 15_000L
+        private const val CLOCK_MIN_TEXT_SIZE_SP = 48
+        private const val CLOCK_MAX_TEXT_SIZE_SP = 136f
+        private const val CLOCK_AUTO_SIZE_STEP_SP = 2
         private const val QUICK_DIM_PERCENT = 8
 
         private val BURN_IN_OFFSETS = arrayOf(

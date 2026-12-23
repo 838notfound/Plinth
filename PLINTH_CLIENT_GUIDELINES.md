@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.1)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.2)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 

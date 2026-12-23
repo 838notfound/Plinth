@@ -22,6 +22,7 @@ object TimerEngine {
     const val ACTION_SWITCH_PAGE = "com.plinth.clock.action.SWITCH_PAGE"
     const val EXTRA_PAGE = "extra_page"
     const val EXTRA_WAKE = "extra_wake"
+    const val AUTO_RETURN_AFTER_COMPLETE_MS = 5_000L
 
     private val lock = Any()
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -46,6 +47,11 @@ object TimerEngine {
     private val completionRunnable = Runnable {
         val ctx = appContextRef ?: return@Runnable
         handleSegmentCompleted(ctx)
+    }
+
+    private val autoReturnToClockRunnable = Runnable {
+        val ctx = appContextRef ?: return@Runnable
+        handleAutoReturnAfterComplete(ctx)
     }
 
     fun getCurrentPage(): String = currentPageKey
@@ -160,6 +166,7 @@ object TimerEngine {
         }
 
         previousToLog?.let { appendRecordAndRefreshCount(app, it) }
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         scheduleCompletion(safeDur)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -218,6 +225,7 @@ object TimerEngine {
         }
 
         previousToLog?.let { appendRecordAndRefreshCount(app, it) }
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         scheduleCompletion(firstDurMs)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -247,6 +255,7 @@ object TimerEngine {
             state
         }
         mainHandler.removeCallbacks(completionRunnable)
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         TimerAudioPlayer.stop()
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -269,6 +278,7 @@ object TimerEngine {
             )
             state
         }
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         scheduleCompletion(remaining)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
@@ -325,6 +335,7 @@ object TimerEngine {
         }
 
         mainHandler.removeCallbacks(completionRunnable)
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         TimerAudioPlayer.stop()
         recordToLog?.let { appendRecordAndRefreshCount(app, it) }
         if (nextDurationMs != null && !completedSequence) {
@@ -362,6 +373,7 @@ object TimerEngine {
         }
 
         mainHandler.removeCallbacks(completionRunnable)
+        mainHandler.removeCallbacks(autoReturnToClockRunnable)
         TimerAudioPlayer.stop()
         recordToLog?.let { appendRecordAndRefreshCount(app, it) }
         TimerService.syncState(app, snap)
@@ -466,11 +478,40 @@ object TimerEngine {
 
         completedRecord?.let { appendRecordAndRefreshCount(app, it) }
         if (nextDurationMs != null) {
+            mainHandler.removeCallbacks(autoReturnToClockRunnable)
             scheduleCompletion(nextDurationMs!!)
+        } else if (snap.status == TimerStatus.COMPLETED) {
+            mainHandler.removeCallbacks(autoReturnToClockRunnable)
+            mainHandler.postDelayed(autoReturnToClockRunnable, AUTO_RETURN_AFTER_COMPLETE_MS)
         }
         TimerAudioPlayer.playSound(app, soundToPlay, volumePct, fallbackRaw)
         TimerService.syncState(app, snap)
         notifyUpdated(app)
+    }
+
+    private fun handleAutoReturnAfterComplete(app: Context) {
+        val snap = synchronized(lock) {
+            if (state.status != TimerStatus.COMPLETED) return
+            state = state.copy(
+                status = TimerStatus.IDLE,
+                label = "",
+                totalDurationMillis = 0L,
+                remainingAtAnchorMillis = 0L,
+                anchorRealtimeMs = 0L,
+                segmentStartedWallMs = 0L,
+                activeSegmentElapsedPausedMs = 0L,
+                activeScheduleId = "",
+                activeSegmentIndex = 0,
+                activeTree = emptyList(),
+                lastCompletedLabel = ""
+            )
+            state
+        }
+        TimerService.syncState(app, snap)
+        notifyUpdated(app)
+        if (currentPageKey == "timer") {
+            requestSwitchPage(app, "clock", wake = false)
+        }
     }
 
     private fun closeOpenPauseLocked(nowRt: Long, nowWall: Long, resumed: Boolean) {

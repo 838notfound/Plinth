@@ -230,7 +230,7 @@ Plinth can act as a bedside music display and remote for a companion app on your
 
 - As soon as media starts playing, the **Desk Clock** smoothly narrows to a **50/50 split** showing the track title, artist, elapsed time, **Previous / Play-Pause / Next**, an **Expand** button, and a **Dismiss** button to temporarily hide the bar.
 - Swipe right past the Calendar (or tap **Expand**) to open the **full-screen Media Controls** view with album cover art, album name, and a draggable seek bar.
-- Pausing freezes the timer cleanly while keeping the Play button ready; if left paused for 3 minutes (or dismissed), the Desk Clock gently returns to its normal full layout.
+- Pausing freezes the timer cleanly while keeping the Play button ready; if left paused for 15 seconds (or dismissed), the Desk Clock gently returns to its normal full layout.
 
 > Plinth doesn't connect directly to Spotify/YouTube by itself — it receives playback info from any compatible LAN client app. If you want to build or connect your own client, check out [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md).
 
@@ -329,7 +329,7 @@ Plinth exposes a straightforward JSON REST API under `/api/v1/*` with optional P
 
 ### Stack & Targets
 - **Language & UI:** Kotlin, classic Android XML Views, ViewBinding — strictly styled to **Android 7 Material Design 1** (no Jetpack Compose, no Material 3, no GMS)
-- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.2.0`)
+- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.2`)
 - **Tooling:** Gradle `8.9`, AGP `8.5.2`, Kotlin `1.9.25`, Java `17`
 - **Dependencies:** Standard AndroidX libraries (`appcompat`, `core-ktx`, `preference-ktx`, `constraintlayout`, `recyclerview`, `viewpager2`) and `material:1.4.0` (used solely for the classic `FloatingActionButton`)
 - **Companion API Spec:** [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md)
