@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.3)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.4)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -91,6 +91,8 @@ Returned by `GET /api/v1/alarms`, `GET /api/v1/alarms/{id}`, `POST /api/v1/alarm
   "vibrate": true,
   "snoozeMinutes": 9,
   "volumeRamp": true,
+  "skippedDates": ["2026-12-25", "2026-12-26"],
+  "skippedSummary": "Dec 25–Dec 26",
   "nextTriggerMillis": 1765610400000
 }
 ```
@@ -111,7 +113,9 @@ Returned by `GET /api/v1/alarms`, `GET /api/v1/alarms/{id}`, `POST /api/v1/alarm
 | `vibrate` | `Boolean` | `true` \| `false` | Default `true` on create |
 | `snoozeMinutes` | `Int` | `1..60` | Defaults to device `defaultSnoozeMinutes` if omitted |
 | `volumeRamp` | `Boolean` | `true` \| `false` | Defaults to device `defaultVolumeRamp` if omitted (30s gentle fade-in) |
-| `nextTriggerMillis` | `Long?` | Epoch ms or `null` | Computed by Plinth; `null` when `enabled == false` |
+| `skippedDates` | `Array<String>` | ISO local dates `"YYYY-MM-DD"` (max `365`) | Optional override dates on which the alarm is delayed/skipped; `[]` or `null` clears. Past dates are automatically pruned. |
+| `skippedSummary` | `String` | e.g. `""`, `"Dec 25–Dec 26"` | Read-only server-formatted summary of active skipped dates |
+| `nextTriggerMillis` | `Long?` | Epoch ms or `null` | Computed by Plinth (skipping `skippedDates`); `null` when `enabled == false` |
 
 ### `daysMask` Bit Values (Monday-first)
 | Day | Code | Bit Shift | Decimal Value |

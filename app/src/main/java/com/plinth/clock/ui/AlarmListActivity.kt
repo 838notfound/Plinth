@@ -12,7 +12,10 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +31,15 @@ import com.plinth.clock.alarm.AlarmTimeCalculator
 import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.databinding.ActivityAlarmListBinding
 import com.plinth.clock.databinding.DialogAlarmEditBinding
+import com.plinth.clock.databinding.DialogAlarmSkipBinding
 import com.plinth.clock.prefs.AccentOption
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
 import com.plinth.clock.server.AlarmWebServerState
 import com.plinth.clock.server.SettingsApiCodec
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class AlarmListActivity : AppCompatActivity() {
@@ -145,6 +152,15 @@ class AlarmListActivity : AppCompatActivity() {
             onEditAlarm = { alarm ->
                 showAlarmEditorDialog(alarm)
             },
+            onSkipAlarm = { alarm ->
+                showSkipDatesDialog(alarm, alarm.skippedDates) { updatedSkips ->
+                    val saved = repository.setSkippedDates(alarm.id, updatedSkips)
+                    if (saved != null) {
+                        AlarmScheduler.scheduleAlarm(this, saved)
+                    }
+                    refreshList()
+                }
+            },
             onDeleteAlarm = { alarm ->
                 confirmDeleteAlarm(alarm)
             }
@@ -246,6 +262,10 @@ class AlarmListActivity : AppCompatActivity() {
         var editDaysMask = initialAlarm.daysMask
         var editRingtoneUri = initialAlarm.ringtoneUri
         var editSnoozeMins = initialAlarm.snoozeMinutes
+        var editSkippedDates = AlarmTimeCalculator.pruneExpiredSkippedDates(
+            initialAlarm.skippedDates,
+            System.currentTimeMillis()
+        )
 
         fun updateTimeLabel() {
             dialogBinding.textEditTime.text = AlarmTimeCalculator.formatTime(editHour, editMinute, use24h)
@@ -257,6 +277,17 @@ class AlarmListActivity : AppCompatActivity() {
 
         fun updateSnoozeLabel() {
             dialogBinding.textEditSnoozeValue.text = getString(R.string.alarm_snooze_minutes_fmt, editSnoozeMins)
+        }
+
+        fun updateSkipLabel() {
+            val summary = AlarmTimeCalculator.formatSkippedDatesSummary(editSkippedDates)
+            if (summary.isNotEmpty()) {
+                dialogBinding.textEditSkipValue.text = summary
+                dialogBinding.textEditSkipValue.setTextColor(accentColor)
+            } else {
+                dialogBinding.textEditSkipValue.setText(R.string.alarm_skip_none)
+                dialogBinding.textEditSkipValue.setTextColor(secondaryText)
+            }
         }
 
         val dayViews = listOf(
@@ -294,6 +325,7 @@ class AlarmListActivity : AppCompatActivity() {
         updateTimeLabel()
         updateRingtoneLabel()
         updateSnoozeLabel()
+        updateSkipLabel()
 
         dialogBinding.rowEditTime.setOnClickListener {
             TimePickerDialog(
@@ -331,6 +363,19 @@ class AlarmListActivity : AppCompatActivity() {
                 .show()
         }
 
+        dialogBinding.rowEditSkipDates.setOnClickListener {
+            val draftPreview = initialAlarm.copy(
+                hour = editHour,
+                minute = editMinute,
+                daysMask = editDaysMask,
+                skippedDates = editSkippedDates
+            )
+            showSkipDatesDialog(draftPreview, editSkippedDates) { updatedSkips ->
+                editSkippedDates = updatedSkips
+                updateSkipLabel()
+            }
+        }
+
         val isNew = initialAlarm.id <= 0
         val titleRes = if (isNew) R.string.alarm_edit_title_new else R.string.alarm_edit_title_edit
 
@@ -347,11 +392,243 @@ class AlarmListActivity : AppCompatActivity() {
                     ringtoneUri = editRingtoneUri,
                     vibrate = dialogBinding.switchEditVibrate.isChecked,
                     snoozeMinutes = editSnoozeMins,
-                    volumeRamp = dialogBinding.switchEditRamp.isChecked
+                    volumeRamp = dialogBinding.switchEditRamp.isChecked,
+                    skippedDates = editSkippedDates
                 )
                 val saved = repository.save(updated)
                 AlarmScheduler.scheduleAlarm(this, saved)
                 refreshList()
+            }
+            .setNegativeButton(R.string.action_cancel, null)
+            .show()
+    }
+
+    private fun showSkipDatesDialog(
+        alarmPreview: AlarmItem,
+        initialSkipped: Set<String>,
+        onConfirmed: (Set<String>) -> Unit
+    ) {
+        val skipBinding = DialogAlarmSkipBinding.inflate(layoutInflater)
+        val nowMs = System.currentTimeMillis()
+        val todayKey = AlarmTimeCalculator.formatDateKey(nowMs)
+        val selectedDates = AlarmTimeCalculator.pruneExpiredSkippedDates(initialSkipped, nowMs).toSortedSet()
+
+        val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
+        val darkInk = ContextCompat.getColor(this, R.color.plinth_fab_icon_tint)
+        val primaryText = ContextCompat.getColor(this, R.color.plinth_text_primary)
+        val secondaryText = ContextCompat.getColor(this, R.color.plinth_text_secondary)
+        val disabledText = ContextCompat.getColor(this, R.color.plinth_text_disabled)
+        val cornerRadiusPx = 2f * resources.displayMetrics.density
+        val strokePx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val cellHeightPx = (36f * resources.displayMetrics.density).toInt()
+        val cellMarginPx = (2f * resources.displayMetrics.density).toInt()
+        val dotSizePx = (4f * resources.displayMetrics.density).toInt().coerceAtLeast(3)
+
+        val displayMonth = Calendar.getInstance().apply {
+            timeInMillis = nowMs
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val monthTitleFmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+        val effectiveMask = alarmPreview.daysMask and AlarmItem.ALL_DAYS
+        val oneShotNextKey = if (effectiveMask == 0) {
+            AlarmTimeCalculator.formatDateKey(
+                AlarmTimeCalculator.nextTriggerTimeMillis(alarmPreview.copy(skippedDates = emptySet()), nowMs)
+            )
+        } else {
+            null
+        }
+
+        fun updateSummary() {
+            val summary = AlarmTimeCalculator.formatSkippedDatesSummary(selectedDates, nowMs)
+            if (selectedDates.isEmpty() || summary.isEmpty()) {
+                skipBinding.textSkipSummary.setText(R.string.alarm_skip_summary_empty)
+                skipBinding.textSkipSummary.setTextColor(secondaryText)
+            } else {
+                skipBinding.textSkipSummary.text = getString(
+                    R.string.alarm_skip_summary_count,
+                    selectedDates.size,
+                    summary
+                )
+                skipBinding.textSkipSummary.setTextColor(accentColor)
+            }
+        }
+
+        fun renderMonth() {
+            skipBinding.textSkipMonthTitle.text = monthTitleFmt.format(displayMonth.time).uppercase(Locale.getDefault())
+            skipBinding.containerSkipCalendarGrid.removeAllViews()
+
+            val firstDayOfWeek = displayMonth.get(Calendar.DAY_OF_WEEK)
+            val leadingBlanks = (firstDayOfWeek - Calendar.MONDAY + 7) % 7
+            val daysInMonth = displayMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+            val totalSlots = leadingBlanks + daysInMonth
+            val rows = ((totalSlots + 6) / 7).coerceAtLeast(5)
+
+            for (r in 0 until rows) {
+                val rowLayout = LinearLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                    orientation = LinearLayout.HORIZONTAL
+                }
+
+                for (c in 0 until 7) {
+                    val slotIndex = r * 7 + c
+                    val dayNum = slotIndex - leadingBlanks + 1
+                    val cell = FrameLayout(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, cellHeightPx, 1f).apply {
+                            setMargins(cellMarginPx, cellMarginPx, cellMarginPx, cellMarginPx)
+                        }
+                    }
+
+                    if (dayNum in 1..daysInMonth) {
+                        val dayCal = (displayMonth.clone() as Calendar).apply {
+                            set(Calendar.DAY_OF_MONTH, dayNum)
+                        }
+                        val dateKey = AlarmTimeCalculator.formatDateKey(dayCal)
+                        val isPast = dateKey < todayKey
+                        val isToday = dateKey == todayKey
+                        val isSkipped = dateKey in selectedDates
+                        val dayBit = AlarmTimeCalculator.calendarDayToBit(dayCal.get(Calendar.DAY_OF_WEEK))
+                        val isScheduledDay = !isPast && if (effectiveMask != 0) {
+                            (effectiveMask and dayBit) != 0
+                        } else {
+                            dateKey == oneShotNextKey
+                        }
+
+                        val bg = GradientDrawable().apply {
+                            shape = GradientDrawable.RECTANGLE
+                            cornerRadius = cornerRadiusPx
+                            when {
+                                isSkipped -> setColor(accentColor)
+                                isToday -> {
+                                    setColor(android.graphics.Color.TRANSPARENT)
+                                    setStroke(strokePx, accentColor)
+                                }
+                                else -> setColor(android.graphics.Color.TRANSPARENT)
+                            }
+                        }
+                        cell.background = bg
+
+                        val dayLabel = TextView(this).apply {
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                Gravity.CENTER
+                            )
+                            text = dayNum.toString()
+                            textSize = 13f
+                            setTextColor(
+                                when {
+                                    isSkipped -> darkInk
+                                    isPast -> disabledText
+                                    isScheduledDay -> primaryText
+                                    else -> secondaryText
+                                }
+                            )
+                        }
+                        cell.addView(dayLabel)
+
+                        if (isScheduledDay) {
+                            val dot = View(this).apply {
+                                layoutParams = FrameLayout.LayoutParams(
+                                    dotSizePx,
+                                    dotSizePx,
+                                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                                ).apply {
+                                    bottomMargin = (4f * resources.displayMetrics.density).toInt()
+                                }
+                                background = GradientDrawable().apply {
+                                    shape = GradientDrawable.OVAL
+                                    setColor(if (isSkipped) darkInk else accentColor)
+                                }
+                            }
+                            cell.addView(dot)
+                        }
+
+                        if (!isPast) {
+                            cell.isClickable = true
+                            cell.isFocusable = true
+                            cell.setOnClickListener {
+                                if (dateKey in selectedDates) {
+                                    selectedDates.remove(dateKey)
+                                } else if (selectedDates.size < AlarmItem.MAX_SKIPPED_DATES) {
+                                    selectedDates.add(dateKey)
+                                }
+                                updateSummary()
+                                renderMonth()
+                            }
+                        }
+                    }
+
+                    rowLayout.addView(cell)
+                }
+                skipBinding.containerSkipCalendarGrid.addView(rowLayout)
+            }
+        }
+
+        fun applyPresetDates(keys: List<String>) {
+            for (k in keys) {
+                if (selectedDates.size >= AlarmItem.MAX_SKIPPED_DATES) break
+                selectedDates.add(k)
+            }
+            keys.firstOrNull()?.let { firstKey ->
+                AlarmTimeCalculator.parseDateKeyToCalendar(firstKey)?.let { target ->
+                    displayMonth.set(Calendar.YEAR, target.get(Calendar.YEAR))
+                    displayMonth.set(Calendar.MONTH, target.get(Calendar.MONTH))
+                    displayMonth.set(Calendar.DAY_OF_MONTH, 1)
+                }
+            }
+            updateSummary()
+            renderMonth()
+        }
+
+        skipBinding.btnSkipNext1.setOnClickListener {
+            applyPresetDates(AlarmTimeCalculator.nextOccurrenceDateKeys(alarmPreview, 1, System.currentTimeMillis()))
+        }
+        skipBinding.btnSkipNext2.setOnClickListener {
+            applyPresetDates(AlarmTimeCalculator.nextOccurrenceDateKeys(alarmPreview, 2, System.currentTimeMillis()))
+        }
+        skipBinding.btnSkipNext3.setOnClickListener {
+            applyPresetDates(AlarmTimeCalculator.nextOccurrenceDateKeys(alarmPreview, 3, System.currentTimeMillis()))
+        }
+        skipBinding.btnSkipNext7d.setOnClickListener {
+            applyPresetDates(AlarmTimeCalculator.nextCalendarDateKeys(alarmPreview, 7, System.currentTimeMillis()))
+        }
+        skipBinding.btnSkipClear.setOnClickListener {
+            selectedDates.clear()
+            updateSummary()
+            renderMonth()
+        }
+
+        skipBinding.btnSkipPrevMonth.setOnClickListener {
+            displayMonth.add(Calendar.MONTH, -1)
+            renderMonth()
+        }
+        skipBinding.btnSkipNextMonth.setOnClickListener {
+            displayMonth.add(Calendar.MONTH, 1)
+            renderMonth()
+        }
+
+        updateSummary()
+        renderMonth()
+
+        val timeText = AlarmTimeCalculator.formatTime(alarmPreview.hour, alarmPreview.minute, PlinthPrefs.use24Hour(this))
+        val dlgTitle = if (alarmPreview.label.isNotBlank()) {
+            "${getString(R.string.alarm_skip_dialog_title)} · $timeText (${alarmPreview.label})"
+        } else {
+            "${getString(R.string.alarm_skip_dialog_title)} · $timeText"
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(dlgTitle)
+            .setView(skipBinding.root)
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                onConfirmed(selectedDates.toSortedSet())
             }
             .setNegativeButton(R.string.action_cancel, null)
             .show()

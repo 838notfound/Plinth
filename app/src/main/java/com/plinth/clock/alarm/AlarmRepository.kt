@@ -20,6 +20,17 @@ class AlarmRepository(context: Context) {
                 val obj = array.optJSONObject(i) ?: continue
                 val hasRingtoneKey = obj.has(FIELD_RINGTONE) && !obj.isNull(FIELD_RINGTONE)
                 val ringtone = if (hasRingtoneKey) obj.getString(FIELD_RINGTONE) else null
+                val skippedArr = obj.optJSONArray(FIELD_SKIPPED_DATES)
+                val skippedSet = if (skippedArr != null) {
+                    val parsed = sortedSetOf<String>()
+                    for (j in 0 until skippedArr.length()) {
+                        val key = AlarmTimeCalculator.normalizeDateKey(skippedArr.optString(j, ""))
+                        if (key != null) parsed.add(key)
+                    }
+                    parsed
+                } else {
+                    emptySet()
+                }
                 list.add(
                     AlarmItem(
                         id = obj.getInt(FIELD_ID),
@@ -31,7 +42,8 @@ class AlarmRepository(context: Context) {
                         ringtoneUri = ringtone,
                         vibrate = obj.optBoolean(FIELD_VIBRATE, true),
                         snoozeMinutes = obj.optInt(FIELD_SNOOZE_MINUTES, 9).coerceIn(1, 60),
-                        volumeRamp = obj.optBoolean(FIELD_VOLUME_RAMP, true)
+                        volumeRamp = obj.optBoolean(FIELD_VOLUME_RAMP, true),
+                        skippedDates = skippedSet
                     )
                 )
             }
@@ -47,10 +59,15 @@ class AlarmRepository(context: Context) {
     @Synchronized
     fun save(alarm: AlarmItem): AlarmItem {
         val current = getAll().toMutableList()
-        val assignedAlarm = if (alarm.id <= 0) {
-            alarm.copy(id = allocateNextId())
+        val prunedSkips = AlarmTimeCalculator.pruneExpiredSkippedDates(
+            alarm.skippedDates,
+            System.currentTimeMillis()
+        )
+        val normalized = alarm.copy(skippedDates = prunedSkips)
+        val assignedAlarm = if (normalized.id <= 0) {
+            normalized.copy(id = allocateNextId())
         } else {
-            alarm
+            normalized
         }
         val index = current.indexOfFirst { it.id == assignedAlarm.id }
         if (index >= 0) {
@@ -80,6 +97,32 @@ class AlarmRepository(context: Context) {
             clearSnooze()
         }
         return updated
+    }
+
+    @Synchronized
+    fun setSkippedDates(alarmId: Int, skippedDates: Set<String>): AlarmItem? {
+        val existing = getById(alarmId) ?: return null
+        val updated = existing.copy(skippedDates = skippedDates)
+        return save(updated)
+    }
+
+    @Synchronized
+    fun pruneAllExpiredSkippedDates(nowMillis: Long = System.currentTimeMillis()): List<AlarmItem> {
+        val all = getAll()
+        var changed = false
+        val prunedList = all.map { alarm ->
+            val pruned = AlarmTimeCalculator.pruneExpiredSkippedDates(alarm.skippedDates, nowMillis)
+            if (pruned != alarm.skippedDates) {
+                changed = true
+                alarm.copy(skippedDates = pruned)
+            } else {
+                alarm
+            }
+        }
+        if (changed) {
+            persistList(prunedList)
+        }
+        return prunedList
     }
 
     @Synchronized
@@ -178,6 +221,11 @@ class AlarmRepository(context: Context) {
                 put(FIELD_VIBRATE, alarm.vibrate)
                 put(FIELD_SNOOZE_MINUTES, alarm.snoozeMinutes)
                 put(FIELD_VOLUME_RAMP, alarm.volumeRamp)
+                val skippedArr = JSONArray()
+                for (dateKey in alarm.skippedDates.sorted()) {
+                    skippedArr.put(dateKey)
+                }
+                put(FIELD_SKIPPED_DATES, skippedArr)
             }
             array.put(obj)
         }
@@ -201,5 +249,6 @@ class AlarmRepository(context: Context) {
         private const val FIELD_VIBRATE = "vibrate"
         private const val FIELD_SNOOZE_MINUTES = "snooze_minutes"
         private const val FIELD_VOLUME_RAMP = "volume_ramp"
+        private const val FIELD_SKIPPED_DATES = "skipped_dates"
     }
 }

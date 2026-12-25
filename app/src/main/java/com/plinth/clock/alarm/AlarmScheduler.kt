@@ -60,7 +60,7 @@ object AlarmScheduler {
 
     fun rescheduleAll(context: Context, nowMillis: Long = System.currentTimeMillis()) {
         val repo = AlarmRepository(context)
-        val alarms = repo.getAll()
+        val alarms = repo.pruneAllExpiredSkippedDates(nowMillis)
         for (alarm in alarms) {
             if (alarm.enabled) {
                 scheduleAlarm(context, alarm, nowMillis)

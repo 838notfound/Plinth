@@ -63,6 +63,20 @@
     <string name="alarm_action_snooze">Snooze</string>
     <string name="alarm_action_dismiss">Dismiss</string>
     <string name="alarm_snooze_with_mins">Snooze · %1$d min</string>
+    <string name="alarm_skip_dates">Skip / delay dates</string>
+    <string name="alarm_skip_dialog_title">Skip / delay alarm</string>
+    <string name="alarm_skip_none">None</string>
+    <string name="alarm_skip_badge">Skipping: %1$s</string>
+    <string name="alarm_skip_summary_count">Skipping %1$d date(s): %2$s</string>
+    <string name="alarm_skip_summary_empty">No dates skipped — alarm follows its normal schedule</string>
+    <string name="alarm_skip_hint">Tap any date to skip or restore. Highlighted dots show scheduled days.</string>
+    <string name="alarm_skip_preset_1">Next 1</string>
+    <string name="alarm_skip_preset_2">Next 2</string>
+    <string name="alarm_skip_preset_3">Next 3</string>
+    <string name="alarm_skip_preset_7d">Next 7 days</string>
+    <string name="alarm_skip_clear">Clear</string>
+    <string name="alarm_skip_prev_month">Previous month</string>
+    <string name="alarm_skip_next_month">Next month</string>
 
     <string name="action_save">Save</string>
     <string name="action_cancel">Cancel</string>

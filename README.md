@@ -135,6 +135,7 @@ Plus, behind the scenes:
    - **Vibrate:** Toggle vibration on or off.
    - **Gentle fade-in (30s):** Slowly ramps up the alarm volume over 30 seconds instead of startling you awake.
    - **Snooze duration:** Pick `5`, `9` (default), `10`, `15`, `20`, or `30` minutes.
+   - **Skip / delay specific dates:** Pause an alarm for the next 1/2/3 scheduled alarms, the next 7 days, or any freely selected dates on the calendar without turning off its regular schedule. Also available from the alarm card icon and the Web Dashboard.
 5. Tap **Save**.
 
 **Extra reliability features you don't have to think about:**
@@ -329,7 +330,7 @@ Plinth exposes a straightforward JSON REST API under `/api/v1/*` with optional P
 
 ### Stack & Targets
 - **Language & UI:** Kotlin, classic Android XML Views, ViewBinding — strictly styled to **Android 7 Material Design 1** (no Jetpack Compose, no Material 3, no GMS)
-- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.3`)
+- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.4`)
 - **Tooling:** Gradle `8.9`, AGP `8.5.2`, Kotlin `1.9.25`, Java `17`
 - **Dependencies:** Standard AndroidX libraries (`appcompat`, `core-ktx`, `preference-ktx`, `constraintlayout`, `recyclerview`, `viewpager2`) and `material:1.4.0` (used solely for the classic `FloatingActionButton`)
 - **Companion API Spec:** [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md)

@@ -72,6 +72,19 @@
             android:textColor="@color/plinth_text_muted"
             android:textSize="12sp"
             tools:text="Snooze 9 min · Fade-in · Vibrate" />
+
+        <TextView
+            android:id="@+id/text_alarm_skipped"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:fontFamily="sans-serif-medium"
+            android:fontFeatureSettings="tnum"
+            android:textColor="@color/plinth_accent_teal"
+            android:textSize="12sp"
+            android:visibility="gone"
+            tools:text="Skipping: Dec 25–26"
+            tools:visibility="visible" />
     </LinearLayout>
 
     <androidx.appcompat.widget.SwitchCompat
@@ -80,6 +93,15 @@
         android:layout_height="@dimen/plinth_touch_target_min"
         android:paddingStart="@dimen/plinth_space_sm"
         android:paddingEnd="@dimen/plinth_space_sm" />
+
+    <ImageButton
+        android:id="@+id/btn_alarm_skip"
+        android:layout_width="@dimen/plinth_touch_target_min"
+        android:layout_height="@dimen/plinth_touch_target_min"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/alarm_skip_dates"
+        android:src="@drawable/ic_event_busy"
+        app:tint="@color/plinth_text_muted" />
 
     <ImageButton
         android:id="@+id/btn_alarm_delete"

@@ -26,10 +26,25 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
+        val nowMs = System.currentTimeMillis()
+        if (!isSnooze && AlarmTimeCalculator.isDateSkipped(alarm, nowMs)) {
+            val pruned = AlarmTimeCalculator.pruneExpiredSkippedDates(alarm.skippedDates, nowMs)
+            val saved = repo.setSkippedDates(alarm.id, pruned) ?: alarm
+            AlarmScheduler.scheduleAlarm(context, saved, nowMs)
+            AlarmWakeLock.release()
+            return
+        }
+
         if (isSnooze) {
             repo.clearSnooze()
         } else if (alarm.isRepeating) {
-            AlarmScheduler.scheduleAlarm(context, alarm)
+            val pruned = AlarmTimeCalculator.pruneExpiredSkippedDates(alarm.skippedDates, nowMs)
+            val saved = if (pruned != alarm.skippedDates) {
+                repo.setSkippedDates(alarm.id, pruned) ?: alarm
+            } else {
+                alarm
+            }
+            AlarmScheduler.scheduleAlarm(context, saved, nowMs)
         } else {
             repo.setEnabled(alarm.id, false)
         }

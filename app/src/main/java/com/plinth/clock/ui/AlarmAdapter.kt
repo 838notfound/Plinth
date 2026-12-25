@@ -1,6 +1,7 @@
 package com.plinth.clock.ui
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +22,7 @@ class AlarmAdapter(
     private val context: Context,
     private val onToggleEnabled: (AlarmItem, Boolean) -> Unit,
     private val onEditAlarm: (AlarmItem) -> Unit,
+    private val onSkipAlarm: (AlarmItem) -> Unit,
     private val onDeleteAlarm: (AlarmItem) -> Unit
 ) : ListAdapter<AlarmItem, AlarmAdapter.AlarmViewHolder>(AlarmDiffCallback) {
 
@@ -68,6 +70,19 @@ class AlarmAdapter(
             if (alarm.ringtoneUri != null && alarm.ringtoneUri.isEmpty()) metaParts.add("Silent")
             binding.textAlarmMeta.text = metaParts.joinToString(" · ")
 
+            val accentColor = ContextCompat.getColor(context, PlinthPrefs.getAccentOption(context).colorRes)
+            val mutedColor = ContextCompat.getColor(context, R.color.plinth_text_muted)
+            val skipSummary = AlarmTimeCalculator.formatSkippedDatesSummary(alarm.skippedDates)
+            if (skipSummary.isNotEmpty()) {
+                binding.textAlarmSkipped.text = context.getString(R.string.alarm_skip_badge, skipSummary)
+                binding.textAlarmSkipped.setTextColor(accentColor)
+                binding.textAlarmSkipped.visibility = View.VISIBLE
+                binding.btnAlarmSkip.imageTintList = ColorStateList.valueOf(accentColor)
+            } else {
+                binding.textAlarmSkipped.visibility = View.GONE
+                binding.btnAlarmSkip.imageTintList = ColorStateList.valueOf(mutedColor)
+            }
+
             applyEnabledColors(alarm.enabled)
 
             binding.switchAlarmEnabled.setOnCheckedChangeListener(null)
@@ -85,6 +100,12 @@ class AlarmAdapter(
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
                     onEditAlarm(getItem(pos))
+                }
+            }
+            binding.btnAlarmSkip.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onSkipAlarm(getItem(pos))
                 }
             }
             binding.btnAlarmDelete.setOnClickListener {

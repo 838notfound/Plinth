@@ -29,6 +29,30 @@ object AlarmApiCodec {
         return arr
     }
 
+    fun skippedDatesToArray(skippedDates: Set<String>): JSONArray {
+        val arr = JSONArray()
+        for (dateKey in skippedDates.sorted()) {
+            arr.put(dateKey)
+        }
+        return arr
+    }
+
+    fun parseSkippedDatesArray(arr: JSONArray): Result<Set<String>> {
+        if (arr.length() > AlarmItem.MAX_SKIPPED_DATES) {
+            return Result.failure(
+                IllegalArgumentException("'skippedDates' cannot exceed ${AlarmItem.MAX_SKIPPED_DATES} entries")
+            )
+        }
+        val parsed = sortedSetOf<String>()
+        for (i in 0 until arr.length()) {
+            val raw = arr.optString(i, "")
+            val normalized = AlarmTimeCalculator.normalizeDateKey(raw)
+                ?: return Result.failure(IllegalArgumentException("Invalid date in 'skippedDates' (use YYYY-MM-DD): $raw"))
+            parsed.add(normalized)
+        }
+        return Result.success(parsed)
+    }
+
     fun parseDaysArray(arr: JSONArray): Result<Int> {
         var mask = 0
         for (i in 0 until arr.length()) {
@@ -47,27 +71,35 @@ object AlarmApiCodec {
         nowMillis: Long = System.currentTimeMillis(),
         ringtoneTitle: String? = null
     ): JSONObject {
-        val nextTrigger = if (alarm.enabled) {
-            AlarmTimeCalculator.nextTriggerTimeMillis(alarm, nowMillis)
+        val activeSkips = AlarmTimeCalculator.pruneExpiredSkippedDates(alarm.skippedDates, nowMillis)
+        val effectiveAlarm = if (activeSkips != alarm.skippedDates) {
+            alarm.copy(skippedDates = activeSkips)
+        } else {
+            alarm
+        }
+        val nextTrigger = if (effectiveAlarm.enabled) {
+            AlarmTimeCalculator.nextTriggerTimeMillis(effectiveAlarm, nowMillis)
         } else {
             null
         }
         return JSONObject().apply {
-            put("id", alarm.id)
-            put("hour", alarm.hour)
-            put("minute", alarm.minute)
-            put("enabled", alarm.enabled)
-            put("daysMask", alarm.daysMask)
-            put("days", daysMaskToArray(alarm.daysMask))
-            put("daysSummary", AlarmTimeCalculator.formatDaysSummary(alarm.daysMask))
-            put("label", alarm.label)
-            put("ringtoneUri", alarm.ringtoneUri ?: JSONObject.NULL)
+            put("id", effectiveAlarm.id)
+            put("hour", effectiveAlarm.hour)
+            put("minute", effectiveAlarm.minute)
+            put("enabled", effectiveAlarm.enabled)
+            put("daysMask", effectiveAlarm.daysMask)
+            put("days", daysMaskToArray(effectiveAlarm.daysMask))
+            put("daysSummary", AlarmTimeCalculator.formatDaysSummary(effectiveAlarm.daysMask))
+            put("label", effectiveAlarm.label)
+            put("ringtoneUri", effectiveAlarm.ringtoneUri ?: JSONObject.NULL)
             if (ringtoneTitle != null) {
                 put("ringtoneTitle", ringtoneTitle)
             }
-            put("vibrate", alarm.vibrate)
-            put("snoozeMinutes", alarm.snoozeMinutes)
-            put("volumeRamp", alarm.volumeRamp)
+            put("vibrate", effectiveAlarm.vibrate)
+            put("snoozeMinutes", effectiveAlarm.snoozeMinutes)
+            put("volumeRamp", effectiveAlarm.volumeRamp)
+            put("skippedDates", skippedDatesToArray(activeSkips))
+            put("skippedSummary", AlarmTimeCalculator.formatSkippedDatesSummary(activeSkips, nowMillis))
             put("nextTriggerMillis", nextTrigger ?: JSONObject.NULL)
         }
     }
@@ -100,6 +132,7 @@ object AlarmApiCodec {
         if (snooze !in 1..60) return Result.failure(IllegalArgumentException("'snoozeMinutes' must be 1..60"))
         val volumeRamp = obj.optBoolean("volumeRamp", defaultVolumeRamp)
         val ringtoneUri = parseRingtoneUriField(obj, fallback = null).getOrElse { return Result.failure(it) }
+        val skippedDates = extractSkippedDates(obj, fallback = emptySet()).getOrElse { return Result.failure(it) }
 
         return Result.success(
             AlarmItem(
@@ -112,7 +145,8 @@ object AlarmApiCodec {
                 ringtoneUri = ringtoneUri,
                 vibrate = vibrate,
                 snoozeMinutes = snooze,
-                volumeRamp = volumeRamp
+                volumeRamp = volumeRamp,
+                skippedDates = skippedDates
             )
         )
     }
@@ -159,6 +193,8 @@ object AlarmApiCodec {
         } else {
             existing.volumeRamp
         }
+        val skippedDates = extractSkippedDates(obj, fallback = existing.skippedDates)
+            .getOrElse { return Result.failure(it) }
 
         return Result.success(
             existing.copy(
@@ -170,7 +206,8 @@ object AlarmApiCodec {
                 ringtoneUri = ringtoneUri,
                 vibrate = vibrate,
                 snoozeMinutes = snooze,
-                volumeRamp = volumeRamp
+                volumeRamp = volumeRamp,
+                skippedDates = skippedDates
             )
         )
     }
@@ -205,5 +242,13 @@ object AlarmApiCodec {
             return Result.success(mask)
         }
         return Result.success(fallback)
+    }
+
+    private fun extractSkippedDates(obj: JSONObject, fallback: Set<String>): Result<Set<String>> {
+        if (!obj.has("skippedDates")) return Result.success(fallback)
+        if (obj.isNull("skippedDates")) return Result.success(emptySet())
+        val arr = obj.optJSONArray("skippedDates")
+            ?: return Result.failure(IllegalArgumentException("'skippedDates' must be a JSON array of YYYY-MM-DD strings"))
+        return parseSkippedDatesArray(arr)
     }
 }

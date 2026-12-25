@@ -158,4 +158,29 @@ class AlarmApiCodecTest {
         val invalidScheme = AlarmApiCodec.applyPatchAlarm(created, """{"ringtoneUri":"https://evil.example/sound.mp3"}""")
         assertTrue(invalidScheme.isFailure)
     }
+
+    @Test
+    fun parseCreateAndPatchAlarm_handlesSkippedDatesValidationAndSerialization() {
+        val now = 1_796_882_400_000L // Dec 10, 2026 UTC
+        val created = AlarmApiCodec.parseCreateAlarm(
+            rawBody = """{"hour":7,"minute":0,"days":["MON","TUE","WED","THU","FRI"],"skippedDates":["2026-12-11","2026-12-10"]}""",
+            defaultSnoozeMinutes = 9,
+            defaultVolumeRamp = true
+        ).getOrThrow()
+        assertEquals(setOf("2026-12-10", "2026-12-11"), created.skippedDates)
+
+        val json = AlarmApiCodec.alarmToJson(created, nowMillis = now)
+        val arr = json.getJSONArray("skippedDates")
+        assertEquals(listOf("2026-12-10", "2026-12-11"), (0 until arr.length()).map { arr.getString(it) })
+        assertTrue(json.getString("skippedSummary").isNotBlank())
+
+        val cleared = AlarmApiCodec.applyPatchAlarm(created, """{"skippedDates":[]}""").getOrThrow()
+        assertTrue(cleared.skippedDates.isEmpty())
+
+        val clearedByNull = AlarmApiCodec.applyPatchAlarm(created, """{"skippedDates":null}""").getOrThrow()
+        assertTrue(clearedByNull.skippedDates.isEmpty())
+
+        val badDate = AlarmApiCodec.applyPatchAlarm(created, """{"skippedDates":["2026-02-31"]}""")
+        assertTrue(badDate.isFailure)
+    }
 }

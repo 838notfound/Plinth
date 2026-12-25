@@ -104,6 +104,7 @@ object PlinthConfigCodec {
                             put("vibrate", alarm.vibrate)
                             put("snoozeMinutes", alarm.snoozeMinutes)
                             put("volumeRamp", alarm.volumeRamp)
+                            put("skippedDates", AlarmApiCodec.skippedDatesToArray(alarm.skippedDates))
                         }
                     )
                 }
@@ -284,6 +285,14 @@ object PlinthConfigCodec {
                 return Result.failure(IllegalArgumentException("'alarms[$i].snoozeMinutes' must be 1..60"))
             }
 
+            val skippedDates = if (!obj.has("skippedDates") || obj.isNull("skippedDates")) {
+                emptySet()
+            } else {
+                val skipArr = obj.optJSONArray("skippedDates")
+                    ?: return Result.failure(IllegalArgumentException("'alarms[$i].skippedDates' must be a JSON array"))
+                AlarmApiCodec.parseSkippedDatesArray(skipArr).getOrElse { return Result.failure(it) }
+            }
+
             val id = obj.optInt("id", 0).coerceAtLeast(0)
             list.add(
                 AlarmItem(
@@ -296,7 +305,8 @@ object PlinthConfigCodec {
                     ringtoneUri = ringtoneUri,
                     vibrate = obj.optBoolean("vibrate", true),
                     snoozeMinutes = snooze,
-                    volumeRamp = obj.optBoolean("volumeRamp", defaultRamp)
+                    volumeRamp = obj.optBoolean("volumeRamp", defaultRamp),
+                    skippedDates = skippedDates
                 )
             )
         }

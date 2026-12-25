@@ -252,6 +252,82 @@
     color: #212121;
     border-color: var(--accent);
   }
+  .skip-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+    margin-top: 8px;
+  }
+  .skip-cal-hdr {
+    text-align: center;
+    font-size: 11px;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .skip-cal-day {
+    position: relative;
+    padding: 8px 0;
+    background: #303030;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    color: var(--text2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    cursor: pointer;
+  }
+  .skip-cal-day.scheduled { color: var(--text); }
+  .skip-cal-day.scheduled::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: translateX(-50%);
+  }
+  .skip-cal-day.today { border-color: var(--accent); }
+  .skip-cal-day.skipped {
+    background: var(--accent);
+    color: #212121;
+    font-weight: 500;
+  }
+  .skip-cal-day.skipped.scheduled::after { background: #212121; }
+  .skip-cal-day.past {
+    color: #616161;
+    background: transparent;
+    cursor: default;
+  }
+  .skip-cal-day.blank { background: transparent; cursor: default; }
+  .alarm-skipped {
+    font-size: 12px;
+    color: var(--accent);
+    margin-top: 3px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .skip-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    background: #303030;
+    border: 1px solid var(--divider);
+    border-radius: 2px;
+    font-size: 12px;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .skip-chip button {
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+  }
   .presets, .inline-row {
     display: flex;
     gap: 8px;
@@ -447,6 +523,27 @@
       <div class="form-row checks">
         <label><input id="alarm-vibrate" type="checkbox" checked> Vibrate</label>
         <label><input id="alarm-ramp" type="checkbox" checked> Gentle fade-in (30s)</label>
+      </div>
+      <div class="form-row" style="border-top:1px solid var(--divider);padding-top:12px;">
+        <label>Skip / delay specific dates</label>
+        <div class="presets" style="margin-top:0;">
+          <button type="button" onclick="skipPresetOccurrences(1)">Next 1</button>
+          <button type="button" onclick="skipPresetOccurrences(2)">Next 2</button>
+          <button type="button" onclick="skipPresetOccurrences(3)">Next 3</button>
+          <button type="button" onclick="skipPresetCalendarDays(7)">Next 7 days</button>
+          <button type="button" onclick="clearSkipDatesWeb()">Clear</button>
+        </div>
+        <div class="inline-row" style="margin-top:8px;">
+          <input id="alarm-skip-date-input" type="date" style="width:auto;min-width:170px;background:#303030;color:var(--text);border:1px solid var(--divider);border-radius:2px;padding:8px 10px;">
+          <button type="button" class="outlined" onclick="addSkipDateInputWeb()">Add Date</button>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+          <button type="button" class="flat" onclick="shiftSkipCalMonth(-1)">&lt; Prev</button>
+          <span id="skip-cal-month-title" style="font-size:12px;font-weight:500;letter-spacing:0.08em;text-transform:uppercase;"></span>
+          <button type="button" class="flat" onclick="shiftSkipCalMonth(1)">Next &gt;</button>
+        </div>
+        <div id="skip-cal-grid" class="skip-cal-grid"></div>
+        <div id="skip-chips-row" class="inline-row" style="margin-top:8px;"></div>
       </div>
       <div class="actions-end">
         <button type="button" class="flat" onclick="closeEditor()">Cancel</button>
@@ -983,6 +1080,9 @@ let settingsCache = null;
 let calendarStatusCache = null;
 let editingId = null;
 let editMask = 0;
+let editSkippedDates = new Set();
+let skipCalYear = new Date().getFullYear();
+let skipCalMonth = new Date().getMonth();
 let editAmbientMask = 127;
 let pendingOAuthSessionId = "";
 let lastSampledLux = null;
@@ -1129,6 +1229,166 @@ function renderDayGrid(elId, mask, toggleCb) {
 
 function renderDaysGrid() {
   renderDayGrid("days-grid", editMask, bit => { editMask ^= bit; renderDaysGrid(); });
+  renderSkipCalendarWeb();
+}
+
+function toDateKeyWeb(dt) {
+  return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+}
+
+function getTodayDateKeyWeb() {
+  const base = currentStatus && currentStatus.deviceTimeMillis ? new Date(currentStatus.deviceTimeMillis) : new Date();
+  return toDateKeyWeb(base);
+}
+
+function getAlarmDayBitFromJsDay(jsDay) {
+  // JS: 0=Sun..6=Sat -> Plinth bitmask: Mon=1..Sun=64
+  return jsDay === 0 ? 64 : (1 << (jsDay - 1));
+}
+
+function getEditorAlarmTimeWeb() {
+  const val = document.getElementById("alarm-time").value || "07:00";
+  const [hh, mm] = val.split(":").map(Number);
+  return { hour: Number.isFinite(hh) ? hh : 7, minute: Number.isFinite(mm) ? mm : 0 };
+}
+
+function skipPresetOccurrences(count) {
+  const { hour, minute } = getEditorAlarmTimeWeb();
+  const now = currentStatus && currentStatus.deviceTimeMillis ? new Date(currentStatus.deviceTimeMillis) : new Date();
+  const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0);
+  let found = 0;
+  let firstAdded = null;
+  for (let offset = 0; offset <= 730 && found < count; offset++) {
+    if (offset > 0) cand.setDate(cand.getDate() + 1);
+    if (cand.getTime() <= now.getTime()) continue;
+    const bit = getAlarmDayBitFromJsDay(cand.getDay());
+    if (editMask === 0 || (editMask & bit) !== 0) {
+      const k = toDateKeyWeb(cand);
+      editSkippedDates.add(k);
+      if (!firstAdded) firstAdded = new Date(cand.getTime());
+      found++;
+    }
+  }
+  if (firstAdded) { skipCalYear = firstAdded.getFullYear(); skipCalMonth = firstAdded.getMonth(); }
+  renderSkipCalendarWeb();
+}
+
+function skipPresetCalendarDays(count) {
+  const { hour, minute } = getEditorAlarmTimeWeb();
+  const now = currentStatus && currentStatus.deviceTimeMillis ? new Date(currentStatus.deviceTimeMillis) : new Date();
+  const cand = new Date(now.getFullYear(), now.getMonth(), now.getDate(), hour, minute, 0, 0);
+  if (cand.getTime() <= now.getTime()) cand.setDate(cand.getDate() + 1);
+  skipCalYear = cand.getFullYear();
+  skipCalMonth = cand.getMonth();
+  for (let i = 0; i < count; i++) {
+    if (i > 0) cand.setDate(cand.getDate() + 1);
+    editSkippedDates.add(toDateKeyWeb(cand));
+  }
+  renderSkipCalendarWeb();
+}
+
+function addSkipDateInputWeb() {
+  const val = (document.getElementById("alarm-skip-date-input").value || "").trim();
+  if (!val) return;
+  if (val < getTodayDateKeyWeb()) { showError("Choose today or a future date to skip."); return; }
+  showError("");
+  editSkippedDates.add(val);
+  const [y, m] = val.split("-").map(Number);
+  if (y && m) { skipCalYear = y; skipCalMonth = m - 1; }
+  document.getElementById("alarm-skip-date-input").value = "";
+  renderSkipCalendarWeb();
+}
+
+function clearSkipDatesWeb() {
+  editSkippedDates.clear();
+  renderSkipCalendarWeb();
+}
+
+function shiftSkipCalMonth(delta) {
+  const d = new Date(skipCalYear, skipCalMonth + delta, 1);
+  skipCalYear = d.getFullYear();
+  skipCalMonth = d.getMonth();
+  renderSkipCalendarWeb();
+}
+
+function renderSkipCalendarWeb() {
+  const titleEl = document.getElementById("skip-cal-month-title");
+  const gridEl = document.getElementById("skip-cal-grid");
+  const chipsEl = document.getElementById("skip-chips-row");
+  if (!titleEl || !gridEl || !chipsEl) return;
+
+  const first = new Date(skipCalYear, skipCalMonth, 1);
+  titleEl.textContent = first.toLocaleString([], { month: "long", year: "numeric" });
+  const todayKey = getTodayDateKeyWeb();
+  const daysInMonth = new Date(skipCalYear, skipCalMonth + 1, 0).getDate();
+  const leading = (first.getDay() + 6) % 7;
+
+  gridEl.innerHTML = "";
+  DAY_LABELS.forEach(lbl => {
+    const h = document.createElement("div");
+    h.className = "skip-cal-hdr";
+    h.textContent = lbl.slice(0, 1);
+    gridEl.appendChild(h);
+  });
+  for (let i = 0; i < leading; i++) {
+    const b = document.createElement("div");
+    b.className = "skip-cal-day blank";
+    gridEl.appendChild(b);
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(skipCalYear, skipCalMonth, d);
+    const key = toDateKeyWeb(dt);
+    const isPast = key < todayKey;
+    const isToday = key === todayKey;
+    const isSkipped = editSkippedDates.has(key);
+    const isSched = !isPast && editMask !== 0 && (editMask & getAlarmDayBitFromJsDay(dt.getDay())) !== 0;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "skip-cal-day" +
+      (isPast ? " past" : "") +
+      (isToday ? " today" : "") +
+      (isSched ? " scheduled" : "") +
+      (isSkipped ? " skipped" : "");
+    btn.textContent = String(d);
+    if (!isPast) {
+      btn.onclick = () => {
+        if (editSkippedDates.has(key)) editSkippedDates.delete(key);
+        else editSkippedDates.add(key);
+        renderSkipCalendarWeb();
+      };
+    } else {
+      btn.disabled = true;
+    }
+    gridEl.appendChild(btn);
+  }
+
+  chipsEl.innerHTML = "";
+  const sorted = Array.from(editSkippedDates).filter(k => k >= todayKey).sort();
+  if (!sorted.length) {
+    const note = document.createElement("span");
+    note.className = "setting-desc";
+    note.textContent = "No dates skipped — alarm follows its normal schedule.";
+    chipsEl.appendChild(note);
+    return;
+  }
+  sorted.slice(0, 12).forEach(k => {
+    const chip = document.createElement("span");
+    chip.className = "skip-chip";
+    chip.appendChild(document.createTextNode(k));
+    const x = document.createElement("button");
+    x.type = "button";
+    x.textContent = "×";
+    x.onclick = () => { editSkippedDates.delete(k); renderSkipCalendarWeb(); };
+    chip.appendChild(x);
+    chipsEl.appendChild(chip);
+  });
+  if (sorted.length > 12) {
+    const more = document.createElement("span");
+    more.className = "setting-desc";
+    more.textContent = "+" + (sorted.length - 12) + " more";
+    chipsEl.appendChild(more);
+  }
 }
 
 function renderAmbientDaysGrid() {
@@ -1197,6 +1457,13 @@ async function openEditor(alarm) {
   const m = alarm ? alarm.minute : 0;
   document.getElementById("alarm-time").value = String(h).padStart(2,"0") + ":" + String(m).padStart(2,"0");
   editMask = alarm ? alarm.daysMask : 0;
+  const todayKey = getTodayDateKeyWeb();
+  editSkippedDates = new Set((alarm && alarm.skippedDates ? alarm.skippedDates : []).filter(k => k >= todayKey));
+  const nowDt = currentStatus && currentStatus.deviceTimeMillis ? new Date(currentStatus.deviceTimeMillis) : new Date();
+  skipCalYear = nowDt.getFullYear();
+  skipCalMonth = nowDt.getMonth();
+  document.getElementById("alarm-skip-date-input").min = todayKey;
+  document.getElementById("alarm-skip-date-input").value = "";
   document.getElementById("alarm-label").value = alarm ? (alarm.label || "") : "";
   document.getElementById("alarm-snooze").value = String(alarm ? alarm.snoozeMinutes : (currentStatus ? currentStatus.defaultSnoozeMinutes : 9));
   document.getElementById("alarm-vibrate").checked = alarm ? !!alarm.vibrate : true;
@@ -1270,7 +1537,8 @@ async function saveAlarm() {
       ringtoneUri: ringtoneUri,
       snoozeMinutes: Number(document.getElementById("alarm-snooze").value),
       vibrate: document.getElementById("alarm-vibrate").checked,
-      volumeRamp: document.getElementById("alarm-ramp").checked
+      volumeRamp: document.getElementById("alarm-ramp").checked,
+      skippedDates: Array.from(editSkippedDates).filter(k => k >= getTodayDateKeyWeb()).sort()
     };
     if (editingId === null) {
       await api("/api/v1/alarms", { method: "POST", body: JSON.stringify(payload) });
@@ -1331,6 +1599,13 @@ function renderAlarmsList() {
     meta.textContent = parts.join(" · ");
     left.appendChild(meta);
 
+    if (a.skippedSummary) {
+      const sk = document.createElement("div");
+      sk.className = "alarm-skipped";
+      sk.textContent = "Skipping: " + a.skippedSummary;
+      left.appendChild(sk);
+    }
+
     const right = document.createElement("div");
     right.className = "card-controls";
 
@@ -1344,6 +1619,15 @@ function renderAlarmsList() {
     sl.className = "slider";
     sw.appendChild(cb); sw.appendChild(sl);
 
+    const skipBtn = document.createElement("button");
+    skipBtn.className = "flat";
+    skipBtn.textContent = "Skip";
+    if (a.skippedSummary) skipBtn.style.color = "var(--accent)";
+    skipBtn.onclick = async () => {
+      await openEditor(a);
+      document.getElementById("skip-cal-grid").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+
     const editBtn = document.createElement("button");
     editBtn.className = "flat";
     editBtn.textContent = "Edit";
@@ -1354,7 +1638,7 @@ function renderAlarmsList() {
     delBtn.textContent = "Del";
     delBtn.onclick = () => deleteAlarm(a.id);
 
-    right.appendChild(sw); right.appendChild(editBtn); right.appendChild(delBtn);
+    right.appendChild(sw); right.appendChild(skipBtn); right.appendChild(editBtn); right.appendChild(delBtn);
     card.appendChild(left); card.appendChild(right);
     container.appendChild(card);
   }

@@ -298,5 +298,47 @@
                 android:textSize="14sp"
                 tools:text="9 min" />
         </LinearLayout>
+
+        <!-- Skip / Delay Specific Dates Row -->
+        <LinearLayout
+            android:id="@+id/row_edit_skip_dates"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/plinth_touch_target_min"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_event_busy"
+                app:tint="@color/plinth_text_secondary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/plinth_space_md"
+                android:layout_weight="1"
+                android:fontFamily="sans-serif"
+                android:text="@string/alarm_skip_dates"
+                android:textColor="@color/plinth_text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/text_edit_skip_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:fontFeatureSettings="tnum"
+                android:maxWidth="140dp"
+                android:maxLines="1"
+                android:textColor="@color/plinth_text_secondary"
+                android:textSize="13sp"
+                tools:text="Dec 25–26" />
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>

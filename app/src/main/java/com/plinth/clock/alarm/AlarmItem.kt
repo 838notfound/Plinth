@@ -11,14 +11,22 @@ data class AlarmItem(
     val ringtoneUri: String? = null,
     val vibrate: Boolean = true,
     val snoozeMinutes: Int = 9,
-    val volumeRamp: Boolean = true
+    val volumeRamp: Boolean = true,
+    // Sorted ISO local date keys ("YYYY-MM-DD") on which this alarm is skipped/delayed.
+    val skippedDates: Set<String> = emptySet()
 ) {
     val isRepeating: Boolean
         get() = (daysMask and ALL_DAYS) != 0
 
+    val hasSkippedDates: Boolean
+        get() = skippedDates.isNotEmpty()
+
     fun isDayEnabled(dayBit: Int): Boolean = (daysMask and dayBit) != 0
 
+    fun isDateSkipped(dateKey: String): Boolean = dateKey in skippedDates
+
     companion object {
+        const val MAX_SKIPPED_DATES = 365
         const val DAY_MON = 1 shl 0
         const val DAY_TUE = 1 shl 1
         const val DAY_WED = 1 shl 2

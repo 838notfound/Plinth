@@ -1,6 +1,9 @@
 package com.plinth.clock.alarm
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
@@ -113,6 +116,130 @@ class AlarmTimeCalculatorTest {
             "Mon, Wed, Fri",
             AlarmTimeCalculator.formatDaysSummary(
                 AlarmItem.DAY_MON or AlarmItem.DAY_WED or AlarmItem.DAY_FRI
+            )
+        )
+    }
+
+    @Test
+    fun skippedDates_oneShotAndRepeatingSkipSingleAndConsecutiveDays() {
+        // Thursday Dec 10, 2026 at 06:00 UTC -> one-shot 07:30 skipping Dec 10 & Dec 11 -> Dec 12 07:30
+        val now = utcMillis(2026, Calendar.DECEMBER, 10, 6, 0)
+        val oneShot = AlarmItem(
+            id = 1,
+            hour = 7,
+            minute = 30,
+            daysMask = 0,
+            skippedDates = setOf("2026-12-10", "2026-12-11")
+        )
+        assertEquals(
+            utcMillis(2026, Calendar.DECEMBER, 12, 7, 30),
+            AlarmTimeCalculator.nextTriggerTimeMillis(oneShot, now, utc)
+        )
+
+        // Weekday alarm at 07:30 skipping Thu Dec 10 & Fri Dec 11 -> skips weekend too -> Mon Dec 14 07:30
+        val weekday = AlarmItem(
+            id = 2,
+            hour = 7,
+            minute = 30,
+            daysMask = AlarmItem.WEEKDAYS,
+            skippedDates = setOf("2026-12-10", "2026-12-11")
+        )
+        assertEquals(
+            utcMillis(2026, Calendar.DECEMBER, 14, 7, 30),
+            AlarmTimeCalculator.nextTriggerTimeMillis(weekday, now, utc)
+        )
+    }
+
+    @Test
+    fun skippedDates_longerThanSevenDaysAdvancesBeyondWeek() {
+        // Skip 14 consecutive days starting Dec 10 -> fires Dec 24 07:00
+        val now = utcMillis(2026, Calendar.DECEMBER, 10, 6, 0)
+        val skipped = (10..23).map { day -> "2026-12-%02d".format(day) }.toSet()
+        val daily = AlarmItem(
+            id = 5,
+            hour = 7,
+            minute = 0,
+            daysMask = AlarmItem.ALL_DAYS,
+            skippedDates = skipped
+        )
+        assertEquals(
+            utcMillis(2026, Calendar.DECEMBER, 24, 7, 0),
+            AlarmTimeCalculator.nextTriggerTimeMillis(daily, now, utc)
+        )
+    }
+
+    @Test
+    fun skippedDates_arbitraryNonConsecutiveDates() {
+        // Daily alarm skipping Dec 10 and Dec 12 (not Dec 11): fires Dec 11 first, then after Dec 11 fires Dec 13
+        val alarm = AlarmItem(
+            id = 6,
+            hour = 7,
+            minute = 0,
+            daysMask = AlarmItem.ALL_DAYS,
+            skippedDates = setOf("2026-12-10", "2026-12-12")
+        )
+        assertEquals(
+            utcMillis(2026, Calendar.DECEMBER, 11, 7, 0),
+            AlarmTimeCalculator.nextTriggerTimeMillis(alarm, utcMillis(2026, Calendar.DECEMBER, 10, 6, 0), utc)
+        )
+        assertEquals(
+            utcMillis(2026, Calendar.DECEMBER, 13, 7, 0),
+            AlarmTimeCalculator.nextTriggerTimeMillis(alarm, utcMillis(2026, Calendar.DECEMBER, 11, 7, 1), utc)
+        )
+    }
+
+    @Test
+    fun skippedDates_normalizePruneAndPresetsWork() {
+        assertEquals("2026-12-25", AlarmTimeCalculator.normalizeDateKey(" 2026-12-25 "))
+        assertNull(AlarmTimeCalculator.normalizeDateKey("2026-02-31"))
+        assertNull(AlarmTimeCalculator.normalizeDateKey("2026-13-01"))
+        assertNull(AlarmTimeCalculator.normalizeDateKey("not-a-date"))
+
+        val now = utcMillis(2026, Calendar.DECEMBER, 11, 13, 0) // Friday afternoon
+        val pruned = AlarmTimeCalculator.pruneExpiredSkippedDates(
+            setOf("2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "bad"),
+            now,
+            utc
+        )
+        assertEquals(setOf("2026-12-11", "2026-12-14"), pruned)
+
+        val weekday = AlarmItem(id = 7, hour = 7, minute = 0, daysMask = AlarmItem.WEEKDAYS)
+        assertEquals(
+            listOf("2026-12-14", "2026-12-15"),
+            AlarmTimeCalculator.nextOccurrenceDateKeys(weekday, 2, now, utc)
+        )
+        assertEquals(
+            listOf("2026-12-12", "2026-12-13", "2026-12-14"),
+            AlarmTimeCalculator.nextCalendarDateKeys(weekday, 3, now, utc)
+        )
+        assertTrue(AlarmTimeCalculator.isDateSkipped(weekday.copy(skippedDates = setOf("2026-12-11")), now, utc))
+        assertFalse(AlarmTimeCalculator.isDateSkipped(weekday.copy(skippedDates = setOf("2026-12-12")), now, utc))
+    }
+
+    @Test
+    fun formatSkippedDatesSummary_collapsesRangesAndCapsOutput() {
+        val now = utcMillis(2026, Calendar.DECEMBER, 10, 6, 0)
+        assertEquals("", AlarmTimeCalculator.formatSkippedDatesSummary(emptySet(), now, utc, java.util.Locale.US))
+        assertEquals(
+            "Dec 10",
+            AlarmTimeCalculator.formatSkippedDatesSummary(setOf("2026-12-08", "2026-12-10"), now, utc, java.util.Locale.US)
+        )
+        assertEquals(
+            "Dec 10–Dec 12, Dec 15",
+            AlarmTimeCalculator.formatSkippedDatesSummary(
+                setOf("2026-12-10", "2026-12-11", "2026-12-12", "2026-12-15"),
+                now,
+                utc,
+                java.util.Locale.US
+            )
+        )
+        assertEquals(
+            "Dec 10, Dec 12, Dec 14 +1 more",
+            AlarmTimeCalculator.formatSkippedDatesSummary(
+                setOf("2026-12-10", "2026-12-12", "2026-12-14", "2026-12-16"),
+                now,
+                utc,
+                java.util.Locale.US
             )
         )
     }

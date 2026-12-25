@@ -104,7 +104,8 @@ class PlinthConfigCodecTest {
                 ringtoneUri = null,
                 vibrate = true,
                 snoozeMinutes = 10,
-                volumeRamp = true
+                volumeRamp = true,
+                skippedDates = setOf("2026-12-25", "2026-12-26")
             ),
             AlarmItem(
                 id = 7,
@@ -180,7 +181,9 @@ class PlinthConfigCodecTest {
         assertEquals(4, parsed.alarms!![0].id)
         assertEquals("Morning", parsed.alarms!![0].label)
         assertNull(parsed.alarms!![0].ringtoneUri)
+        assertEquals(setOf("2026-12-25", "2026-12-26"), parsed.alarms!![0].skippedDates)
         assertEquals("", parsed.alarms!![1].ringtoneUri)
+        assertTrue(parsed.alarms!![1].skippedDates.isEmpty())
         assertEquals(AlarmItem.WEEKENDS, parsed.alarms!![1].daysMask)
 
         assertNotNull(parsed.calendarSession)
