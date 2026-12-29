@@ -52,7 +52,13 @@ data class PlinthSettingsSnapshot(
     val webPinSet: Boolean,
     val allFilesGranted: Boolean,
     val soundsFolder: String,
-    val clockFontAxes: Map<String, Map<String, Float>> = emptyMap()
+    val clockFontAxes: Map<String, Map<String, Float>> = emptyMap(),
+    val autoBrightness: Boolean = false,
+    val mediaPrioritizePage: Boolean = true,
+    val roundedCorners: Boolean = true,
+    val cornerRadiusDp: Int = PlinthPrefs.DEFAULT_CORNER_RADIUS_DP,
+    val calendarIdleTimeoutEnabled: Boolean = true,
+    val calendarIdleTimeoutSeconds: Int = PlinthPrefs.DEFAULT_CALENDAR_TIMEOUT_SECONDS
 )
 
 data class SettingsPatchResult(
@@ -92,7 +98,11 @@ object SettingsApiCodec {
                     put("fontAxes", ClockVariableFontSpec.allAxesToJson(s.clockFontAxes))
                     put("supportedFontAxes", ClockVariableFontSpec.supportedAxesDescriptorToJson())
                     put("burnInShift", s.burnInShift)
+                    put("autoBrightness", s.autoBrightness)
                     put("deskBrightness", s.deskBrightness)
+                    put("mediaPrioritizePage", s.mediaPrioritizePage)
+                    put("roundedCorners", s.roundedCorners)
+                    put("cornerRadiusDp", s.cornerRadiusDp)
                 }
             )
             put(
@@ -105,6 +115,8 @@ object SettingsApiCodec {
                     put("weekStartMonday", s.weekStartMonday)
                     put("syncIntervalMinutes", s.syncIntervalMinutes)
                     put("hiddenCalendarIds", JSONArray(s.hiddenCalendarIds))
+                    put("idleTimeoutEnabled", s.calendarIdleTimeoutEnabled)
+                    put("idleTimeoutSeconds", s.calendarIdleTimeoutSeconds)
                 }
             )
             put(
@@ -218,12 +230,22 @@ object SettingsApiCodec {
         }
         val applyFontToDate = clockObj?.optBooleanOrNull("applyFontToDate") ?: current.applyFontToDate
         val burnInShift = clockObj?.optBooleanOrNull("burnInShift") ?: current.burnInShift
+        val autoBrightness = clockObj?.optBooleanOrNull("autoBrightness") ?: current.autoBrightness
         val deskBrightness = if (clockObj != null && clockObj.has("deskBrightness")) {
             val v = clockObj.optInt("deskBrightness", -1)
             if (v !in 1..100) return Result.failure(IllegalArgumentException("'clock.deskBrightness' must be 1..100"))
             v
         } else {
             current.deskBrightness
+        }
+        val mediaPrioritizePage = clockObj?.optBooleanOrNull("mediaPrioritizePage") ?: current.mediaPrioritizePage
+        val roundedCorners = clockObj?.optBooleanOrNull("roundedCorners") ?: current.roundedCorners
+        val cornerRadiusDp = if (clockObj != null && clockObj.has("cornerRadiusDp")) {
+            val v = clockObj.optInt("cornerRadiusDp", -1)
+            if (v !in 2..12) return Result.failure(IllegalArgumentException("'clock.cornerRadiusDp' must be 2..12"))
+            v
+        } else {
+            current.cornerRadiusDp
         }
 
         // Calendar settings
@@ -260,6 +282,16 @@ object SettingsApiCodec {
             ids.distinct()
         } else {
             current.hiddenCalendarIds
+        }
+        val calendarIdleTimeoutEnabled = calObj?.optBooleanOrNull("idleTimeoutEnabled") ?: current.calendarIdleTimeoutEnabled
+        val calendarIdleTimeoutSeconds = if (calObj != null && calObj.has("idleTimeoutSeconds")) {
+            val v = calObj.optInt("idleTimeoutSeconds", -1)
+            if (v !in 5..120) {
+                return Result.failure(IllegalArgumentException("'calendar.idleTimeoutSeconds' must be 5..120"))
+            }
+            v
+        } else {
+            current.calendarIdleTimeoutSeconds
         }
 
         // Ambient & proximity wake
@@ -392,7 +424,11 @@ object SettingsApiCodec {
             applyFontToDate = applyFontToDate,
             clockFontAxes = clockFontAxes,
             burnInShift = burnInShift,
+            autoBrightness = autoBrightness,
             deskBrightness = deskBrightness,
+            mediaPrioritizePage = mediaPrioritizePage,
+            roundedCorners = roundedCorners,
+            cornerRadiusDp = cornerRadiusDp,
             lookahead = lookahead,
             syncBirthdays = syncBirthdays,
             syncTasks = syncTasks,
@@ -400,6 +436,8 @@ object SettingsApiCodec {
             weekStartMonday = weekStartMonday,
             syncIntervalMinutes = syncIntervalMinutes,
             hiddenCalendarIds = hiddenCalendarIds,
+            calendarIdleTimeoutEnabled = calendarIdleTimeoutEnabled,
+            calendarIdleTimeoutSeconds = calendarIdleTimeoutSeconds,
             ambientEnabled = ambientEnabled,
             ambientStartMinutes = ambientStartMinutes,
             ambientEndMinutes = ambientEndMinutes,
@@ -453,7 +491,11 @@ object SettingsApiCodec {
             applyFontToDate = PlinthPrefs.applyClockFontToDate(context),
             clockFontAxes = PlinthPrefs.getAllClockFontAxes(context),
             burnInShift = PlinthPrefs.isBurnInShiftEnabled(context),
+            autoBrightness = PlinthPrefs.isAutoBrightnessEnabled(context),
             deskBrightness = PlinthPrefs.getDeskBrightness(context),
+            mediaPrioritizePage = PlinthPrefs.isMediaPrioritizePageEnabled(context),
+            roundedCorners = PlinthPrefs.isRoundedCornersEnabled(context),
+            cornerRadiusDp = PlinthPrefs.getCornerRadiusDp(context),
             lookahead = PlinthPrefs.getCalendarLookaheadOption(context),
             syncBirthdays = PlinthPrefs.isSyncBirthdaysEnabled(context),
             syncTasks = PlinthPrefs.isSyncTasksEnabled(context),
@@ -461,6 +503,8 @@ object SettingsApiCodec {
             weekStartMonday = PlinthPrefs.isCalendarWeekStartMonday(context),
             syncIntervalMinutes = PlinthPrefs.getCalendarSyncIntervalMinutes(context),
             hiddenCalendarIds = PlinthPrefs.getHiddenCalendarIds(context).sorted(),
+            calendarIdleTimeoutEnabled = PlinthPrefs.isCalendarTimeoutEnabled(context),
+            calendarIdleTimeoutSeconds = PlinthPrefs.getCalendarTimeoutSeconds(context),
             ambientEnabled = PlinthPrefs.isAmbientEnabled(context),
             ambientStartMinutes = PlinthPrefs.getAmbientStartMinutes(context),
             ambientEndMinutes = PlinthPrefs.getAmbientEndMinutes(context),
@@ -497,7 +541,11 @@ object SettingsApiCodec {
         PlinthPrefs.setApplyClockFontToDate(context, s.applyFontToDate)
         PlinthPrefs.setAllClockFontAxes(context, s.clockFontAxes)
         PlinthPrefs.setBurnInShiftEnabled(context, s.burnInShift)
+        PlinthPrefs.setAutoBrightnessEnabled(context, s.autoBrightness)
         PlinthPrefs.setDeskBrightness(context, s.deskBrightness)
+        PlinthPrefs.setMediaPrioritizePageEnabled(context, s.mediaPrioritizePage)
+        PlinthPrefs.setRoundedCornersEnabled(context, s.roundedCorners)
+        PlinthPrefs.setCornerRadiusDp(context, s.cornerRadiusDp)
 
         PlinthPrefs.setCalendarLookaheadOption(context, s.lookahead)
         PlinthPrefs.setSyncBirthdaysEnabled(context, s.syncBirthdays)
@@ -506,6 +554,8 @@ object SettingsApiCodec {
         PlinthPrefs.setCalendarWeekStartMonday(context, s.weekStartMonday)
         PlinthPrefs.setCalendarSyncIntervalMinutes(context, s.syncIntervalMinutes)
         PlinthPrefs.setHiddenCalendarIds(context, s.hiddenCalendarIds.toSet())
+        PlinthPrefs.setCalendarTimeoutEnabled(context, s.calendarIdleTimeoutEnabled)
+        PlinthPrefs.setCalendarTimeoutSeconds(context, s.calendarIdleTimeoutSeconds)
 
         PlinthPrefs.setAmbientEnabled(context, s.ambientEnabled)
         PlinthPrefs.setAmbientStartMinutes(context, s.ambientStartMinutes)

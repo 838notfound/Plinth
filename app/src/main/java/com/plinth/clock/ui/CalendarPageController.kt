@@ -61,6 +61,11 @@ class CalendarPageController(
         setColor(0x1AFFFFFF)
         setStroke(strokeWidthPx, accentColor)
     }
+    private val selectedDrawableTemplate = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 2 * context.resources.displayMetrics.density
+        setColor(0x2EFFFFFF)
+    }
 
     private val monthTitleFmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     private val dayHeaderFmt = SimpleDateFormat("EEE, MMM d", Locale.getDefault())
@@ -140,6 +145,13 @@ class CalendarPageController(
         accentColor = color
         applyAccentToHeaderViews(color)
         agendaAdapter.updateAccentColor(color)
+        invalidateRenderCacheAndRender()
+    }
+
+    fun applyCornerRadius(radiusPx: Float) {
+        todayDrawableTemplate.cornerRadius = radiusPx
+        selectedDrawableTemplate.cornerRadius = radiusPx
+        CornerStyleHelper.apply(binding.btnConnectGoogleInline, radiusPx)
         invalidateRenderCacheAndRender()
     }
 
@@ -396,7 +408,7 @@ class CalendarPageController(
                         cell.textDayNumber.typeface = typefaceMedium
                     }
                     2 -> {
-                        cell.root.setBackgroundResource(R.drawable.bg_calendar_selected)
+                        cell.root.background = selectedDrawableTemplate
                         cell.textDayNumber.setTextColor(primaryText)
                         cell.textDayNumber.typeface = typefaceMedium
                     }

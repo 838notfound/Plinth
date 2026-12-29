@@ -257,6 +257,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
 
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_AUTO_BRIGHTNESS_ENABLED)
+            ?.setOnPreferenceChangeListener { _, newValue ->
+                val autoOn = newValue as? Boolean ?: false
+                findPreference<SeekBarPreference>(PlinthPrefs.KEY_DESK_BRIGHTNESS)?.isEnabled = !autoOn
+                true
+            }
+
         setupCalendarPreferences()
         setupWebServerPreferences()
         setupStoragePreference()
@@ -383,7 +390,18 @@ class SettingsFragment : PreferenceFragmentCompat() {
         findPreference<ListPreference>(PlinthPrefs.KEY_CLOCK_FONT)?.value = PlinthPrefs.getClockFontOption(ctx).key
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CLOCK_FONT_APPLY_DATE)?.isChecked = PlinthPrefs.applyClockFontToDate(ctx)
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_BURN_IN_SHIFT)?.isChecked = PlinthPrefs.isBurnInShiftEnabled(ctx)
-        findPreference<SeekBarPreference>(PlinthPrefs.KEY_DESK_BRIGHTNESS)?.value = PlinthPrefs.getDeskBrightness(ctx)
+        val autoBrightness = PlinthPrefs.isAutoBrightnessEnabled(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_AUTO_BRIGHTNESS_ENABLED)?.isChecked = autoBrightness
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_DESK_BRIGHTNESS)?.apply {
+            value = PlinthPrefs.getDeskBrightness(ctx)
+            isEnabled = !autoBrightness
+        }
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_MEDIA_PRIORITIZE_PAGE)?.isChecked =
+            PlinthPrefs.isMediaPrioritizePageEnabled(ctx)
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_ROUNDED_CORNERS_ENABLED)?.isChecked =
+            PlinthPrefs.isRoundedCornersEnabled(ctx)
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_CORNER_RADIUS_DP)?.value =
+            PlinthPrefs.getCornerRadiusDp(ctx)
 
         findPreference<ListPreference>(PlinthPrefs.KEY_CALENDAR_LOOKAHEAD)?.value = PlinthPrefs.getCalendarLookaheadOption(ctx)
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_SYNC_BIRTHDAYS)?.isChecked = PlinthPrefs.isSyncBirthdaysEnabled(ctx)
@@ -392,6 +410,10 @@ class SettingsFragment : PreferenceFragmentCompat() {
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_WEEK_START_MON)?.isChecked = PlinthPrefs.isCalendarWeekStartMonday(ctx)
         findPreference<ListPreference>(PlinthPrefs.KEY_CALENDAR_SYNC_INTERVAL_MIN)?.value =
             PlinthPrefs.getCalendarSyncIntervalMinutes(ctx).toString()
+        findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_CALENDAR_TIMEOUT_ENABLED)?.isChecked =
+            PlinthPrefs.isCalendarTimeoutEnabled(ctx)
+        findPreference<SeekBarPreference>(PlinthPrefs.KEY_CALENDAR_TIMEOUT_SECONDS)?.value =
+            PlinthPrefs.getCalendarTimeoutSeconds(ctx)
 
         findPreference<SwitchPreferenceCompat>(PlinthPrefs.KEY_AMBIENT_ENABLED)?.isChecked = PlinthPrefs.isAmbientEnabled(ctx)
         findPreference<SeekBarPreference>(PlinthPrefs.KEY_AMBIENT_WAKE_SECONDS)?.value = PlinthPrefs.getAmbientWakeSeconds(ctx)

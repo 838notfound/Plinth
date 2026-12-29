@@ -216,6 +216,7 @@ class AlarmListActivity : AppCompatActivity() {
     }
 
     private fun refreshList() {
+        adapter.updateCornerRadius(CornerStyleHelper.radiusPx(this))
         val alarms = repository.getAll()
         adapter.submitList(alarms)
         binding.emptyAlarmsView.visibility = if (alarms.isEmpty()) View.VISIBLE else View.GONE
@@ -311,7 +312,9 @@ class AlarmListActivity : AppCompatActivity() {
             }
         }
 
+        val dayRadiusPx = CornerStyleHelper.radiusPx(this)
         for ((view, bit) in dayViews) {
+            CornerStyleHelper.apply(view, dayRadiusPx)
             updateDayToggleStyle(view, (editDaysMask and bit) != 0)
             view.setOnClickListener {
                 editDaysMask = editDaysMask xor bit
@@ -418,7 +421,7 @@ class AlarmListActivity : AppCompatActivity() {
         val primaryText = ContextCompat.getColor(this, R.color.plinth_text_primary)
         val secondaryText = ContextCompat.getColor(this, R.color.plinth_text_secondary)
         val disabledText = ContextCompat.getColor(this, R.color.plinth_text_disabled)
-        val cornerRadiusPx = 2f * resources.displayMetrics.density
+        val cornerRadiusPx = CornerStyleHelper.radiusPx(this)
         val strokePx = (1f * resources.displayMetrics.density).toInt().coerceAtLeast(1)
         val cellHeightPx = (36f * resources.displayMetrics.density).toInt()
         val cellMarginPx = (2f * resources.displayMetrics.density).toInt()

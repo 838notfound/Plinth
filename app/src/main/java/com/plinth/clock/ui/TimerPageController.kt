@@ -189,6 +189,29 @@ class TimerPageController(
         renderActiveTree(currentSnapshot)
     }
 
+    fun applyCornerRadius(radiusPx: Float) {
+        val views = arrayOf(
+            binding.textTimerCurrentClock,
+            binding.btnStdPreset5,
+            binding.btnStdPreset15,
+            binding.btnStdPreset30,
+            binding.btnStdPreset60,
+            binding.btnStdStart,
+            binding.btnPomoTotalMinus,
+            binding.btnPomoTotalPlus,
+            binding.btnPomoPreset30,
+            binding.btnPomoPreset60,
+            binding.btnPomoPreset90,
+            binding.btnPomoPreset120,
+            binding.btnPomoStart,
+            binding.btnTimerPlayPause,
+            binding.btnTimerDismiss
+        )
+        for (v in views) {
+            CornerStyleHelper.apply(v, radiusPx)
+        }
+    }
+
     fun render(snap: TimerRuntimeSnapshot, nowRealtimeMs: Long) {
         currentSnapshot = snap
         val isActive = snap.status != TimerStatus.IDLE

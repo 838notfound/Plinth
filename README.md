@@ -80,9 +80,9 @@ Plinth has **four main screens** you can swipe left and right between:
 2. **Calendar, Birthdays & Tasks** *(rotates automatically between landscape and portrait)*
    - Shows a clean **monthly calendar grid** next to an upcoming agenda list (next 7, 14, 30, or 60 days, or the rest of the current month).
    - Pulls in **Google Calendar events**, **Google Contacts birthdays**, and **Google Tasks** (read-only) — no Google Play Services required.
-   - Lets you choose which calendars appear, start the week on Monday or Sunday, and decide whether to include tasks without a due date.
+   - Lets you choose which calendars appear, start the week on Monday or Sunday, decide whether to include tasks without a due date, and automatically return to the Clock after idling (default `15s`, configurable `5–120s` or off).
 
-3. **Full Media Controls** *(stays in landscape)*
+3. **Full Media Controls** *(stays in landscape; moves beside Clock during playback by default)*
    - Displays album art, song title, artist, album, a draggable seek bar, timestamps, and Play/Pause, Previous, and Next controls.
    - Works with companion apps on your local Wi-Fi network without draining the network with constant polling.
 
@@ -254,7 +254,10 @@ Open **Settings → Clock** to tailor Plinth to your nightstand:
   - **Inter:** Weight (`wght`), Optical size (`opsz`), Italic (`ital`)
   - **Montserrat:** Weight (`wght`), Italic (`ital`)
 - **Burn-in pixel shift:** Subtly nudges the layout a few pixels every 60 seconds (recommended for OLED/AMOLED displays).
-- **Desk display brightness:** Fine-tune your preferred resting brightness from `1%` to `100%`.
+- **Use system auto-brightness:** Follow Android's native auto-brightness in normal clock mode without interfering with room-light auto-blackout (blackout still turns the display down/off in darkness and returns smoothly to auto-brightness when light returns).
+- **Desk display brightness:** Fine-tune your preferred resting brightness from `1%` to `100%` (automatically disabled while system auto-brightness is on; dragging the slider in the clock overlay switches back to manual brightness).
+- **Prioritize Media page when playing:** Temporarily moves the **Media Controls** page right beside the Clock during active playback and pushes Calendar further out until playback stops or clears.
+- **Slightly rounded corners:** Native toggle (on by default at `6dp`) with customizable rounding (`2–12dp`) to softly round sharp cards, buttons, day toggles, and calendar highlights — set back to `2dp` or toggle off for crisp classic corners.
 
 ---
 

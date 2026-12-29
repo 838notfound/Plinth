@@ -26,6 +26,15 @@ class AlarmAdapter(
     private val onDeleteAlarm: (AlarmItem) -> Unit
 ) : ListAdapter<AlarmItem, AlarmAdapter.AlarmViewHolder>(AlarmDiffCallback) {
 
+    private var cornerRadiusPx: Float = CornerStyleHelper.radiusPx(context)
+
+    fun updateCornerRadius(radiusPx: Float): Boolean {
+        if (kotlin.math.abs(cornerRadiusPx - radiusPx) < 0.01f) return false
+        cornerRadiusPx = radiusPx
+        notifyDataSetChanged()
+        return true
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AlarmViewHolder {
         val binding = ItemAlarmBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return AlarmViewHolder(binding)
@@ -39,6 +48,7 @@ class AlarmAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(alarm: AlarmItem) {
+            CornerStyleHelper.apply(binding.root, cornerRadiusPx)
             val use24h = PlinthPrefs.use24Hour(context)
             val cal = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, alarm.hour)

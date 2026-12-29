@@ -85,7 +85,13 @@ object PlinthPrefs {
     const val KEY_CLOCK_FONT_AXES_JSON = "pref_clock_font_axes_json"
     const val KEY_CLOCK_FONT_APPLY_DATE = "pref_clock_font_apply_date"
     const val KEY_BURN_IN_SHIFT = "pref_burn_in_shift"
+    const val KEY_AUTO_BRIGHTNESS_ENABLED = "pref_auto_brightness_enabled"
     const val KEY_DESK_BRIGHTNESS = "pref_desk_brightness"
+    const val KEY_MEDIA_PRIORITIZE_PAGE = "pref_media_prioritize_page"
+    const val KEY_ROUNDED_CORNERS_ENABLED = "pref_rounded_corners_enabled"
+    const val KEY_CORNER_RADIUS_DP = "pref_corner_radius_dp"
+
+    const val DEFAULT_CORNER_RADIUS_DP = 6
 
     const val KEY_AMBIENT_ENABLED = "pref_ambient_enabled"
     const val KEY_AMBIENT_START_MINUTES = "pref_ambient_start_minutes"
@@ -123,6 +129,10 @@ object PlinthPrefs {
     const val KEY_CALENDAR_WEEK_START_MON = "pref_calendar_week_start_mon"
     const val KEY_CALENDAR_SYNC_INTERVAL_MIN = "pref_calendar_sync_interval_min"
     const val KEY_CALENDAR_HIDDEN_IDS = "pref_calendar_hidden_ids"
+    const val KEY_CALENDAR_TIMEOUT_ENABLED = "pref_calendar_timeout_enabled"
+    const val KEY_CALENDAR_TIMEOUT_SECONDS = "pref_calendar_timeout_seconds"
+
+    const val DEFAULT_CALENDAR_TIMEOUT_SECONDS = 15
 
     const val KEY_WEB_SERVER_ENABLED = "pref_web_server_enabled"
     const val KEY_WEB_SERVER_PORT = "pref_web_server_port"
@@ -157,11 +167,39 @@ object PlinthPrefs {
     fun isBurnInShiftEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_BURN_IN_SHIFT, true)
 
+    fun isAutoBrightnessEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AUTO_BRIGHTNESS_ENABLED, false)
+
+    fun setAutoBrightnessEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_BRIGHTNESS_ENABLED, enabled).apply()
+    }
+
     fun getDeskBrightness(context: Context): Int =
         prefs(context).getInt(KEY_DESK_BRIGHTNESS, 50).coerceIn(1, 100)
 
     fun setDeskBrightness(context: Context, percent: Int) {
         prefs(context).edit().putInt(KEY_DESK_BRIGHTNESS, percent.coerceIn(1, 100)).apply()
+    }
+
+    fun isMediaPrioritizePageEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_MEDIA_PRIORITIZE_PAGE, true)
+
+    fun setMediaPrioritizePageEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_MEDIA_PRIORITIZE_PAGE, enabled).apply()
+    }
+
+    fun isRoundedCornersEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_ROUNDED_CORNERS_ENABLED, true)
+
+    fun setRoundedCornersEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_ROUNDED_CORNERS_ENABLED, enabled).apply()
+    }
+
+    fun getCornerRadiusDp(context: Context): Int =
+        prefs(context).getInt(KEY_CORNER_RADIUS_DP, DEFAULT_CORNER_RADIUS_DP).coerceIn(2, 12)
+
+    fun setCornerRadiusDp(context: Context, dp: Int) {
+        prefs(context).edit().putInt(KEY_CORNER_RADIUS_DP, dp.coerceIn(2, 12)).apply()
     }
 
     fun isAmbientEnabled(context: Context): Boolean =
@@ -278,6 +316,20 @@ object PlinthPrefs {
 
     fun setHiddenCalendarIds(context: Context, hiddenIds: Set<String>) {
         prefs(context).edit().putStringSet(KEY_CALENDAR_HIDDEN_IDS, hiddenIds.toSet()).apply()
+    }
+
+    fun isCalendarTimeoutEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_CALENDAR_TIMEOUT_ENABLED, true)
+
+    fun setCalendarTimeoutEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_CALENDAR_TIMEOUT_ENABLED, enabled).apply()
+    }
+
+    fun getCalendarTimeoutSeconds(context: Context): Int =
+        prefs(context).getInt(KEY_CALENDAR_TIMEOUT_SECONDS, DEFAULT_CALENDAR_TIMEOUT_SECONDS).coerceIn(5, 120)
+
+    fun setCalendarTimeoutSeconds(context: Context, seconds: Int) {
+        prefs(context).edit().putInt(KEY_CALENDAR_TIMEOUT_SECONDS, seconds.coerceIn(5, 120)).apply()
     }
 
     fun isWebServerEnabled(context: Context): Boolean =

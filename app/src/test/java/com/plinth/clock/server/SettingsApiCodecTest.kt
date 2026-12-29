@@ -58,9 +58,15 @@ class SettingsApiCodecTest {
         assertEquals("teal", obj.getJSONObject("clock").getString("accentColor"))
         assertEquals("default", obj.getJSONObject("clock").getString("clockFont"))
         assertFalse(obj.getJSONObject("clock").getBoolean("applyFontToDate"))
+        assertFalse(obj.getJSONObject("clock").getBoolean("autoBrightness"))
+        assertTrue(obj.getJSONObject("clock").getBoolean("mediaPrioritizePage"))
+        assertTrue(obj.getJSONObject("clock").getBoolean("roundedCorners"))
+        assertEquals(6, obj.getJSONObject("clock").getInt("cornerRadiusDp"))
         assertTrue(obj.getJSONObject("clock").has("fontAxes"))
         assertTrue(obj.getJSONObject("clock").getJSONObject("supportedFontAxes").has("google_sans_flex"))
         assertEquals("14", obj.getJSONObject("calendar").getString("lookahead"))
+        assertTrue(obj.getJSONObject("calendar").getBoolean("idleTimeoutEnabled"))
+        assertEquals(15, obj.getJSONObject("calendar").getInt("idleTimeoutSeconds"))
         assertEquals("23:00", obj.getJSONObject("ambient").getString("startTime"))
         assertEquals("06:30", obj.getJSONObject("ambient").getString("endTime"))
         assertEquals(5, obj.getJSONObject("lightBlackout").getInt("turnOffLux"))
@@ -78,8 +84,8 @@ class SettingsApiCodecTest {
     fun parseSettingsPatch_updatesNestedFieldsAndPreservesOmittedPin() {
         val patch = """
             {
-              "clock": { "use24Hour": true, "accentColor": "amber", "clockFont": "google_sans_flex", "applyFontToDate": true, "fontAxes": { "google_sans_flex": { "wght": 350, "ROND": 75, "slnt": -2.5 } }, "deskBrightness": 80 },
-              "calendar": { "lookahead": "30", "syncIntervalMinutes": 180, "syncBirthdays": false },
+              "clock": { "use24Hour": true, "accentColor": "amber", "clockFont": "google_sans_flex", "applyFontToDate": true, "fontAxes": { "google_sans_flex": { "wght": 350, "ROND": 75, "slnt": -2.5 } }, "autoBrightness": true, "deskBrightness": 80, "mediaPrioritizePage": false, "roundedCorners": false, "cornerRadiusDp": 8 },
+              "calendar": { "lookahead": "30", "syncIntervalMinutes": 180, "syncBirthdays": false, "idleTimeoutEnabled": false, "idleTimeoutSeconds": 45 },
               "ambient": { "enabled": true, "startTime": "22:45", "endMinutes": 420, "days": ["MON", "FRI"], "wakeSeconds": 12 },
               "lightBlackout": { "enabled": true, "turnOffLux": 4, "turnOnLux": 20, "debounceSeconds": 5 },
               "alarms": { "defaultSnoozeMinutes": 15, "autoDismissMinutes": 5, "defaultVolumeRamp": false },
@@ -95,10 +101,16 @@ class SettingsApiCodecTest {
         assertEquals(350f, res.updated.clockFontAxes["google_sans_flex"]?.get("wght"))
         assertEquals(75f, res.updated.clockFontAxes["google_sans_flex"]?.get("ROND"))
         assertEquals(-2.5f, res.updated.clockFontAxes["google_sans_flex"]?.get("slnt"))
+        assertTrue(res.updated.autoBrightness)
         assertEquals(80, res.updated.deskBrightness)
+        assertFalse(res.updated.mediaPrioritizePage)
+        assertFalse(res.updated.roundedCorners)
+        assertEquals(8, res.updated.cornerRadiusDp)
         assertEquals("30", res.updated.lookahead)
         assertEquals(180, res.updated.syncIntervalMinutes)
         assertFalse(res.updated.syncBirthdays)
+        assertFalse(res.updated.calendarIdleTimeoutEnabled)
+        assertEquals(45, res.updated.calendarIdleTimeoutSeconds)
         assertTrue(res.updated.ambientEnabled)
         assertEquals(22 * 60 + 45, res.updated.ambientStartMinutes)
         assertEquals(420, res.updated.ambientEndMinutes)
@@ -127,8 +139,12 @@ class SettingsApiCodecTest {
             """{"clock":{"accentColor":"neon_pink"}}""",
             """{"clock":{"clockFont":"comic_sans"}}""",
             """{"clock":{"deskBrightness":101}}""",
+            """{"clock":{"cornerRadiusDp":1}}""",
+            """{"clock":{"cornerRadiusDp":13}}""",
             """{"calendar":{"lookahead":"999"}}""",
             """{"calendar":{"syncIntervalMinutes":12}}""",
+            """{"calendar":{"idleTimeoutSeconds":4}}""",
+            """{"calendar":{"idleTimeoutSeconds":121}}""",
             """{"ambient":{"startTime":"25:00"}}""",
             """{"ambient":{"wakeSeconds":2}}""",
             """{"ambient":{"wakeBrightness":80}}""",

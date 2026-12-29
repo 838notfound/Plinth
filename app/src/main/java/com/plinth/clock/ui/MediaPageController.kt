@@ -91,6 +91,11 @@ class MediaPageController(
         }
     }
 
+    fun applyCornerRadius(radiusPx: Float) {
+        CornerStyleHelper.apply(binding.btnMediaPlayPause, radiusPx)
+        CornerStyleHelper.apply(binding.mediaArtFrame, radiusPx)
+    }
+
     fun render(state: MediaPlaybackState, nowRealtimeMs: Long) {
         currentState = state
         val mutedColor = ContextCompat.getColor(context, R.color.plinth_text_muted)

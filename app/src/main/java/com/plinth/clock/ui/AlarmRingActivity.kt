@@ -94,7 +94,10 @@ class AlarmRingActivity : AppCompatActivity() {
         val snoozeMins = alarm?.snoozeMinutes ?: PlinthPrefs.getDefaultSnoozeMinutes(this)
         binding.textSnoozeLabel.text = getString(R.string.alarm_snooze_with_mins, snoozeMins)
 
-        val dismissBg = binding.btnRingDismiss.background as? GradientDrawable
+        val cornerRadiusPx = CornerStyleHelper.radiusPx(this)
+        CornerStyleHelper.apply(binding.btnRingSnooze, cornerRadiusPx)
+        CornerStyleHelper.apply(binding.btnRingDismiss, cornerRadiusPx)
+        val dismissBg = binding.btnRingDismiss.background.mutate() as? GradientDrawable
         dismissBg?.setColor(accentColor)
 
         binding.btnRingSnooze.setOnClickListener {

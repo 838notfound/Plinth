@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v2.0.0)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v2.0.1)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -385,7 +385,11 @@ Returns every device preference category and runtime status:
     "clockFont": "default",
     "applyFontToDate": false,
     "burnInShift": true,
-    "deskBrightness": 50
+    "autoBrightness": false,
+    "deskBrightness": 50,
+    "mediaPrioritizePage": true,
+    "roundedCorners": true,
+    "cornerRadiusDp": 6
   },
   "calendar": {
     "lookahead": "14",
@@ -394,7 +398,9 @@ Returns every device preference category and runtime status:
     "includeUndatedTasks": true,
     "weekStartMonday": true,
     "syncIntervalMinutes": 60,
-    "hiddenCalendarIds": []
+    "hiddenCalendarIds": [],
+    "idleTimeoutEnabled": true,
+    "idleTimeoutSeconds": 15
   },
   "ambient": {
     "enabled": false,
@@ -451,9 +457,15 @@ Updates any subset of categories/fields.
     - `"montserrat"`: `wght` (`100..900`), `ital` (`0 | 1`)
   - `clock.supportedFontAxes` (read-only in `GET /api/v1/settings`): axis descriptors (`tag`, `label`, `min`, `max`, `default`, `step`, `isToggle`) per variable font.
   - `clock.applyFontToDate`: `boolean`
+  - `clock.autoBrightness`: `boolean` (uses `BRIGHTNESS_OVERRIDE_NONE` in normal mode while keeping room-light auto-blackout independent)
   - `clock.deskBrightness`: `1..100`
+  - `clock.mediaPrioritizePage`: `boolean` (moves Media right beside Clock when active)
+  - `clock.roundedCorners`: `boolean` (native slight rounding toggle)
+  - `clock.cornerRadiusDp`: `2..12` (default `6`; sharp fallback `2` when disabled)
   - `calendar.lookahead`: `"7" | "14" | "30" | "60" | "month_end"`
   - `calendar.syncIntervalMinutes`: `0 | 30 | 60 | 180` (`0` = manual)
+  - `calendar.idleTimeoutEnabled`: `boolean` (default `true`; auto-returns Calendar page to Clock on idle)
+  - `calendar.idleTimeoutSeconds`: `5..120` (default `15`)
   - `ambient.startMinutes` / `endMinutes`: `0..1439` (or `ambient.startTime` / `endTime`: `"HH:MM"`)
   - `ambient.days` (`["MON", ...]`) or `ambient.daysMask` (`0..127`)
   - `ambient.wakeSeconds`: `3..30`

@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.Gravity
@@ -83,6 +84,7 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private lateinit var binding: ActivityClockBinding
+    private lateinit var pagerAdapter: ClockPagerAdapter
     private lateinit var clockPageBinding: PageClockBinding
     private lateinit var timerPageBinding: PageTimerBinding
     private lateinit var calendarPageBinding: PageCalendarBinding
@@ -121,6 +123,10 @@ class ClockActivity : AppCompatActivity() {
     private var lastObservedMediaTrackKey = ""
     private var lastObservedMediaPlaying = false
     private var isPausedCollapsePending = false
+    private var currentPageOrder: List<ClockPagerPage> = ClockPageOrderHelper.DEFAULT_ORDER
+    private var pendingPageOrderMediaActive: Boolean? = null
+    private var lastMediaPriorityActive = false
+    private var appliedCornerRadiusPx = -1f
     private var pendingClockAutoSizeListener: View.OnLayoutChangeListener? = null
 
     private val storagePermLauncher =
@@ -237,6 +243,14 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
+    private val calendarIdleTimeoutRunnable = Runnable {
+        if (!isActivityResumed || displayState != DisplayState.NORMAL) return@Runnable
+        if (!PlinthPrefs.isCalendarTimeoutEnabled(this)) return@Runnable
+        if (currentPage() == ClockPagerPage.CALENDAR) {
+            binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.CLOCK), true)
+        }
+    }
+
     private val hideControlsRunnable = Runnable {
         setControlsVisible(false, dimBackIfBlackedOut = true)
     }
@@ -274,8 +288,9 @@ class ClockActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val intentPage = intent?.getStringExtra(TimerEngine.EXTRA_PAGE)?.let { pageIndexForKey(it) }
-        val initialPage = intentPage ?: savedInstanceState?.getInt(STATE_CURRENT_PAGE, PAGE_CLOCK) ?: PAGE_CLOCK
+        val intentPage = intent?.getStringExtra(TimerEngine.EXTRA_PAGE)?.let { ClockPagerPage.fromKey(it) }
+        val savedPage = savedInstanceState?.getString(STATE_CURRENT_PAGE_KEY)?.let { ClockPagerPage.fromKey(it) }
+        val initialPage = intentPage ?: savedPage ?: ClockPagerPage.CLOCK
         applyOrientationForPage(initialPage)
         currentAccent = PlinthPrefs.getAccentOption(this)
         setTheme(currentAccent.clockThemeRes)
@@ -347,6 +362,7 @@ class ClockActivity : AppCompatActivity() {
         setupControls()
         setupBlackoutGestures()
         applyAccentStyling()
+        applyCornerStyle()
         applyClockTypography()
         updateBrightnessUiAndWindow()
         updateTodayEventDisplay()
@@ -359,8 +375,8 @@ class ClockActivity : AppCompatActivity() {
                     if (displayState == DisplayState.AMBIENT_BLACKOUT) {
                         return
                     }
-                    if (binding.clockViewPager.currentItem != PAGE_CLOCK) {
-                        binding.clockViewPager.setCurrentItem(PAGE_CLOCK, true)
+                    if (currentPage() != ClockPagerPage.CLOCK) {
+                        binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.CLOCK), true)
                     } else {
                         isEnabled = false
                         onBackPressedDispatcher.onBackPressed()
@@ -381,7 +397,7 @@ class ClockActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::binding.isInitialized) {
-            outState.putInt(STATE_CURRENT_PAGE, binding.clockViewPager.currentItem)
+            outState.putString(STATE_CURRENT_PAGE_KEY, currentPage().key)
         }
         if (::calendarController.isInitialized) {
             calendarController.saveState(outState)
@@ -442,6 +458,7 @@ class ClockActivity : AppCompatActivity() {
         }
         applyImmersiveMode()
         applyAccentStyling()
+        applyCornerStyle()
         applyClockTypography()
         updateClockAndDate()
         updateNextAlarmDisplay()
@@ -452,6 +469,7 @@ class ClockActivity : AppCompatActivity() {
         calendarController.loadCacheAsync(andSyncIfStale = true)
         syncAmbientLightMonitor(reevaluate = false)
         evaluateAmbientSchedule()
+        resetCalendarIdleTimeout()
         scheduleNextTick()
         maybePromptStoragePermission()
     }
@@ -464,6 +482,7 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(mediaProgressRunnable)
         mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
         isPausedCollapsePending = false
+        mainHandler.removeCallbacks(calendarIdleTimeoutRunnable)
         mainHandler.removeCallbacks(hideControlsRunnable)
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         mainHandler.removeCallbacks(proximityReBlackoutRunnable)
@@ -532,6 +551,7 @@ class ClockActivity : AppCompatActivity() {
             return
         }
         applyClockTypography()
+        applyCornerStyle()
         applyAutoLightButtonTint()
         updateClockAndDate()
         updateNextAlarmDisplay()
@@ -542,6 +562,7 @@ class ClockActivity : AppCompatActivity() {
         evaluateAmbientSchedule()
         calendarController.refreshFromCacheOnly()
         refreshMediaUi(resetDismiss = false)
+        resetCalendarIdleTimeout()
         scheduleNextTick()
     }
 
@@ -571,6 +592,16 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev != null && ::binding.isInitialized &&
+            displayState == DisplayState.NORMAL &&
+            currentPage() == ClockPagerPage.CALENDAR
+        ) {
+            resetCalendarIdleTimeout()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (displayState != DisplayState.NORMAL || BacklightController.isBacklightCurrentlyZero()) {
@@ -581,8 +612,8 @@ class ClockActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
-    private fun applyOrientationForPage(page: Int) {
-        val target = if (page == PAGE_CALENDAR) {
+    private fun applyOrientationForPage(page: ClockPagerPage) {
+        val target = if (page == ClockPagerPage.CALENDAR) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -592,25 +623,84 @@ class ClockActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupViewPager(initialPage: Int) {
-        binding.clockViewPager.adapter = ClockPagerAdapter(
-            listOf(
-                timerPageBinding.root,
-                clockPageBinding.root,
-                calendarPageBinding.root,
-                mediaPageBinding.root
-            )
+    private fun pageEntriesForOrder(order: List<ClockPagerPage>): List<Pair<ClockPagerPage, View>> =
+        order.map { page ->
+            val view = when (page) {
+                ClockPagerPage.TIMER -> timerPageBinding.root
+                ClockPagerPage.CLOCK -> clockPageBinding.root
+                ClockPagerPage.CALENDAR -> calendarPageBinding.root
+                ClockPagerPage.MEDIA -> mediaPageBinding.root
+            }
+            page to view
+        }
+
+    private fun currentPage(): ClockPagerPage =
+        currentPageOrder.getOrElse(binding.clockViewPager.currentItem) { ClockPagerPage.CLOCK }
+
+    private fun indexOfPage(page: ClockPagerPage): Int =
+        currentPageOrder.indexOf(page).takeIf { it >= 0 } ?: 1
+
+    private fun applyPageOrderIfIdle(mediaPriorityActive: Boolean) {
+        lastMediaPriorityActive = mediaPriorityActive
+        if (!::pagerAdapter.isInitialized) return
+        if (binding.clockViewPager.scrollState != ViewPager2.SCROLL_STATE_IDLE) {
+            pendingPageOrderMediaActive = mediaPriorityActive
+            return
+        }
+        pendingPageOrderMediaActive = null
+        val targetOrder = ClockPageOrderHelper.computeOrder(
+            prioritizeMedia = PlinthPrefs.isMediaPrioritizePageEnabled(this),
+            mediaActive = mediaPriorityActive
         )
+        if (targetOrder == currentPageOrder) return
+
+        val stayingOnPage = currentPage()
+        currentPageOrder = targetOrder
+        val updated = pagerAdapter.updateOrder(pageEntriesForOrder(targetOrder))
+        if (updated) {
+            val newIndex = indexOfPage(stayingOnPage)
+            if (binding.clockViewPager.currentItem != newIndex) {
+                binding.clockViewPager.setCurrentItem(newIndex, false)
+            }
+            TimerEngine.setCurrentPage(stayingOnPage.key)
+            applyOrientationForPage(stayingOnPage)
+        }
+    }
+
+    private fun resetCalendarIdleTimeout() {
+        mainHandler.removeCallbacks(calendarIdleTimeoutRunnable)
+        if (isActivityResumed &&
+            displayState == DisplayState.NORMAL &&
+            PlinthPrefs.isCalendarTimeoutEnabled(this) &&
+            ::binding.isInitialized &&
+            currentPage() == ClockPagerPage.CALENDAR
+        ) {
+            val delayMs = PlinthPrefs.getCalendarTimeoutSeconds(this) * 1000L
+            mainHandler.postDelayed(calendarIdleTimeoutRunnable, delayMs)
+        }
+    }
+
+    private fun setupViewPager(initialPage: ClockPagerPage) {
+        val mediaState = MediaPlaybackStore.getState()
+        lastMediaPriorityActive = mediaState.active && mediaState.isPlaying
+        currentPageOrder = ClockPageOrderHelper.computeOrder(
+            prioritizeMedia = PlinthPrefs.isMediaPrioritizePageEnabled(this),
+            mediaActive = lastMediaPriorityActive
+        )
+        pagerAdapter = ClockPagerAdapter(pageEntriesForOrder(currentPageOrder))
+        binding.clockViewPager.adapter = pagerAdapter
         binding.clockViewPager.offscreenPageLimit = 3
-        val safeInitial = initialPage.coerceIn(PAGE_TIMER, PAGE_MEDIA)
-        binding.clockViewPager.setCurrentItem(safeInitial, false)
-        TimerEngine.setCurrentPage(pageKeyForIndex(safeInitial))
+        val safeInitialIndex = indexOfPage(initialPage)
+        binding.clockViewPager.setCurrentItem(safeInitialIndex, false)
+        TimerEngine.setCurrentPage(initialPage.key)
         binding.clockViewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
-                TimerEngine.setCurrentPage(pageKeyForIndex(position))
-                if (position != PAGE_CLOCK && controlsVisible) {
+                val page = currentPageOrder.getOrElse(position) { ClockPagerPage.CLOCK }
+                TimerEngine.setCurrentPage(page.key)
+                if (page != ClockPagerPage.CLOCK && controlsVisible) {
                     setControlsVisible(false)
                 }
+                resetCalendarIdleTimeout()
             }
 
             override fun onPageScrollStateChanged(state: Int) {
@@ -629,39 +719,28 @@ class ClockActivity : AppCompatActivity() {
                     mediaPageBinding.root.setLayerType(targetLayer, null)
                 }
                 if (state == ViewPager2.SCROLL_STATE_IDLE) {
-                    val page = binding.clockViewPager.currentItem
+                    pendingPageOrderMediaActive?.let { applyPageOrderIfIdle(it) }
+                    val page = currentPage()
                     applyOrientationForPage(page)
-                    if (page == PAGE_CALENDAR) {
+                    if (page == ClockPagerPage.CALENDAR) {
                         calendarController.syncIfStale()
                     }
+                    resetCalendarIdleTimeout()
                 }
             }
         })
     }
 
     private fun switchToPageKey(pageKey: String, wake: Boolean, smooth: Boolean) {
-        val targetIndex = pageIndexForKey(pageKey) ?: return
+        val targetPage = ClockPagerPage.fromKey(pageKey) ?: return
         if (wake && displayState != DisplayState.NORMAL) {
             exitBlackoutMode(suppressCurrentSchedule = true, animate = true)
         }
-        applyOrientationForPage(targetIndex)
+        val targetIndex = indexOfPage(targetPage)
+        applyOrientationForPage(targetPage)
         binding.clockViewPager.setCurrentItem(targetIndex, smooth)
-        TimerEngine.setCurrentPage(pageKeyForIndex(targetIndex))
-    }
-
-    private fun pageIndexForKey(key: String): Int? = when (key.lowercase(Locale.US)) {
-        "timer" -> PAGE_TIMER
-        "clock" -> PAGE_CLOCK
-        "calendar" -> PAGE_CALENDAR
-        "media" -> PAGE_MEDIA
-        else -> null
-    }
-
-    private fun pageKeyForIndex(index: Int): String = when (index) {
-        PAGE_TIMER -> "timer"
-        PAGE_CALENDAR -> "calendar"
-        PAGE_MEDIA -> "media"
-        else -> "clock"
+        TimerEngine.setCurrentPage(targetPage.key)
+        resetCalendarIdleTimeout()
     }
 
     private fun refreshTimerUi() {
@@ -695,7 +774,7 @@ class ClockActivity : AppCompatActivity() {
         }
         clockPageBinding.btnClockMediaExpand.setOnClickListener {
             setControlsVisible(false)
-            binding.clockViewPager.setCurrentItem(PAGE_MEDIA, true)
+            binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.MEDIA), true)
         }
         clockPageBinding.btnClockMediaDismiss.setOnClickListener {
             clockMediaDismissed = true
@@ -747,6 +826,10 @@ class ClockActivity : AppCompatActivity() {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     isQuickDimActive = false
+                    if (PlinthPrefs.isAutoBrightnessEnabled(this@ClockActivity)) {
+                        PlinthPrefs.setAutoBrightnessEnabled(this@ClockActivity, false)
+                        binding.seekBrightness.alpha = 1.0f
+                    }
                     val percent = (progress + 1).coerceIn(1, 100)
                     PlinthPrefs.setDeskBrightness(this@ClockActivity, percent)
                     applyWindowBrightness((0.01f + (percent / 100f) * 0.99f).coerceIn(0.01f, 1.0f))
@@ -883,6 +966,7 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         mainHandler.removeCallbacks(mediaProgressRunnable)
         mainHandler.removeCallbacks(timerTickRunnable)
+        mainHandler.removeCallbacks(calendarIdleTimeoutRunnable)
         cancelDisplayFades()
 
         setControlsVisible(false)
@@ -895,8 +979,8 @@ class ClockActivity : AppCompatActivity() {
 
         fadeBlackoutOverlay(toVisible = true, durationMs = DISPLAY_FADE_OFF_MS) {
             if (displayState == DisplayState.AMBIENT_BLACKOUT) {
-                binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
-                applyOrientationForPage(PAGE_CLOCK)
+                binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.CLOCK), false)
+                applyOrientationForPage(ClockPagerPage.CLOCK)
                 if (!useRoot && useSleep) {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
@@ -929,8 +1013,8 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.removeCallbacks(hideBlackoutHintRunnable)
         cancelDisplayFades()
 
-        binding.clockViewPager.setCurrentItem(PAGE_CLOCK, false)
-        applyOrientationForPage(PAGE_CLOCK)
+        binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.CLOCK), false)
+        applyOrientationForPage(ClockPagerPage.CLOCK)
         binding.clockViewPager.isUserInputEnabled = true
         binding.textBlackoutHint.visibility = View.GONE
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1015,6 +1099,7 @@ class ClockActivity : AppCompatActivity() {
         refreshMediaUi(resetDismiss = false)
         refreshTimerUi()
         updateBlackoutToggleUi()
+        resetCalendarIdleTimeout()
         scheduleNextTick()
     }
 
@@ -1175,6 +1260,16 @@ class ClockActivity : AppCompatActivity() {
         refreshMediaUi(resetDismiss = false)
     }
 
+    private fun applyCornerStyle() {
+        val radiusPx = CornerStyleHelper.radiusPx(this)
+        if (abs(radiusPx - appliedCornerRadiusPx) < 0.01f) return
+        appliedCornerRadiusPx = radiusPx
+        CornerStyleHelper.apply(clockPageBinding.btnClockMediaPlayPause, radiusPx)
+        timerController.applyCornerRadius(radiusPx)
+        calendarController.applyCornerRadius(radiusPx)
+        mediaController.applyCornerRadius(radiusPx)
+    }
+
     private fun applyAutoLightButtonTint() {
         val enabled = PlinthPrefs.isLightBlackoutEnabled(this) && ambientLightMonitor.isSensorAvailable()
         val color = ContextCompat.getColor(
@@ -1221,20 +1316,34 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private fun updateBrightnessUiAndWindow(animate: Boolean = false) {
+        val autoBrightness = PlinthPrefs.isAutoBrightnessEnabled(this)
         val savedPercent = PlinthPrefs.getDeskBrightness(this)
         val effectivePercent = if (isQuickDimActive) QUICK_DIM_PERCENT else savedPercent
+        val usingAuto = autoBrightness && !isQuickDimActive
         binding.seekBrightness.progress = (savedPercent - 1).coerceIn(0, 99)
-        binding.textBrightnessPct.text = getString(R.string.clock_brightness_pct, effectivePercent)
+        binding.seekBrightness.alpha = if (usingAuto) 0.45f else 1.0f
+        binding.textBrightnessPct.text = if (usingAuto) {
+            getString(R.string.clock_brightness_auto)
+        } else {
+            getString(R.string.clock_brightness_pct, effectivePercent)
+        }
         binding.btnQuickDim.alpha = if (isQuickDimActive) 1.0f else 0.72f
 
         if (displayState == DisplayState.NORMAL) {
-            val brightness = (MIN_WINDOW_BRIGHTNESS + (effectivePercent / 100f) * 0.99f).coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
-            if (animate) {
-                animateWindowBrightness(brightness, DISPLAY_FADE_ON_MS)
-            } else {
+            if (usingAuto) {
                 windowBrightnessAnimator?.cancel()
                 windowBrightnessAnimator = null
-                applyWindowBrightness(brightness)
+                applyWindowBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE)
+            } else {
+                val brightness = (MIN_WINDOW_BRIGHTNESS + (effectivePercent / 100f) * 0.99f)
+                    .coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
+                if (animate) {
+                    animateWindowBrightness(brightness, DISPLAY_FADE_ON_MS)
+                } else {
+                    windowBrightnessAnimator?.cancel()
+                    windowBrightnessAnimator = null
+                    applyWindowBrightness(brightness)
+                }
             }
         }
     }
@@ -1243,7 +1352,11 @@ class ClockActivity : AppCompatActivity() {
         windowBrightnessAnimator?.cancel()
         val safeTarget = targetBrightness.coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
         val rawCurrent = window.attributes.screenBrightness
-        val startBrightness = if (rawCurrent >= MIN_WINDOW_BRIGHTNESS) rawCurrent else safeTarget
+        val startBrightness = if (rawCurrent >= MIN_WINDOW_BRIGHTNESS) {
+            rawCurrent
+        } else {
+            readSystemScreenBrightnessNormalized() ?: safeTarget
+        }
         if (abs(startBrightness - safeTarget) < 0.005f || durationMs <= 0L) {
             applyWindowBrightness(safeTarget)
             return
@@ -1256,6 +1369,14 @@ class ClockActivity : AppCompatActivity() {
             }
             start()
         }
+    }
+
+    private fun readSystemScreenBrightnessNormalized(): Float? = try {
+        val raw = Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        (MIN_WINDOW_BRIGHTNESS + (raw.coerceIn(0, 255) / 255f) * 0.99f)
+            .coerceIn(MIN_WINDOW_BRIGHTNESS, 1.0f)
+    } catch (_: Exception) {
+        null
     }
 
     private fun applyWindowBrightness(brightness: Float) {
@@ -1477,6 +1598,8 @@ class ClockActivity : AppCompatActivity() {
         }
 
         val showClockMedia = state.active && !clockMediaDismissed
+        val prioritizeMedia = state.active && (state.isPlaying || !clockMediaDismissed)
+        applyPageOrderIfIdle(prioritizeMedia)
         applyClockSplit(showClockMedia)
         if (showClockMedia) {
             renderClockMediaPanel(state, nowRt)
@@ -1696,11 +1819,7 @@ class ClockActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val PAGE_TIMER = 0
-        private const val PAGE_CLOCK = 1
-        private const val PAGE_CALENDAR = 2
-        private const val PAGE_MEDIA = 3
-        private const val STATE_CURRENT_PAGE = "state_current_page"
+        private const val STATE_CURRENT_PAGE_KEY = "state_current_page_key"
         private const val CONTROLS_AUTO_HIDE_MS = 4000L
         private const val BLACKOUT_HINT_DURATION_MS = 1800L
         private const val DISPLAY_FADE_OFF_MS = 550L

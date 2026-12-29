@@ -24,6 +24,7 @@
     <string name="clock_today_next_more">+%1$d more · %2$s</string>
     <string name="clock_blackout_hint">Double-tap to exit blackout</string>
     <string name="clock_brightness_pct">%1$d%%</string>
+    <string name="clock_brightness_auto">AUTO</string>
 
     <!-- Media Controls -->
     <string name="media_status_playing">Now playing</string>
@@ -140,7 +141,14 @@
     <string name="pref_summary_clock_font_date">Also use the selected clock font for day of week and date</string>
     <string name="pref_title_burn_in">Burn-in pixel shift</string>
     <string name="pref_summary_burn_in">Subtly shift clock position every 60 seconds</string>
+    <string name="pref_title_auto_brightness">Use system auto-brightness</string>
+    <string name="pref_summary_auto_brightness">Follow device auto-brightness without affecting room-light auto-blackout</string>
     <string name="pref_title_desk_brightness">Desk display brightness</string>
+    <string name="pref_title_media_prioritize">Prioritize Media page when playing</string>
+    <string name="pref_summary_media_prioritize">Move Media beside Clock during active playback and push Calendar further</string>
+    <string name="pref_title_rounded_corners">Slightly rounded corners</string>
+    <string name="pref_summary_rounded_corners">Soften sharp card, button, and highlight corners natively</string>
+    <string name="pref_title_corner_radius">Corner rounding (dp)</string>
 
     <string name="pref_cat_calendar">Google Calendar &amp; Sync (No GMS)</string>
     <string name="pref_title_oauth_creds">Google Cloud OAuth client</string>
@@ -182,6 +190,9 @@
     <string name="pref_title_cal_week_start">Start week on Monday</string>
     <string name="pref_summary_cal_week_start">Show Monday–Sunday on the calendar grid (off for Sunday–Saturday)</string>
     <string name="pref_title_cal_interval">Background sync frequency</string>
+    <string name="pref_title_cal_timeout_enabled">Auto-return from Calendar</string>
+    <string name="pref_summary_cal_timeout_enabled">Return to Clock after idling with no touch on the Calendar page</string>
+    <string name="pref_title_cal_timeout_seconds">Calendar idle timeout (seconds)</string>
 
     <string name="pref_cat_ambient">Ambient Schedule &amp; Proximity Wake</string>
     <string name="pref_title_ambient_enabled">Enable ambient schedule</string>

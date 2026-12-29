@@ -798,6 +798,14 @@
         <div><div class="setting-title">Start week on Monday</div></div>
         <label class="switch"><input id="cal-week-mon" type="checkbox"><span class="slider"></span></label>
       </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Auto-return from Calendar</div><div class="setting-desc">Revert to Clock after idling on the Calendar page with no interaction</div></div>
+        <label class="switch"><input id="cal-timeout-enabled" type="checkbox" onchange="document.getElementById('cal-timeout-sec').disabled=!this.checked"><span class="slider"></span></label>
+      </div>
+      <div class="form-row" style="margin-top:10px;">
+        <label for="cal-timeout-sec">Calendar idle timeout: <span id="cal-timeout-sec-val">15</span>s</label>
+        <input id="cal-timeout-sec" type="range" min="5" max="120" value="15" oninput="document.getElementById('cal-timeout-sec-val').textContent=this.value">
+      </div>
       <div class="actions-end">
         <button class="primary" onclick="saveCalendarPrefs()">Save Calendar Preferences</button>
       </div>
@@ -864,9 +872,25 @@
         <div><div class="setting-title">Apply clock font to day &amp; date</div><div class="setting-desc">Also use the selected clock font for day of week and date</div></div>
         <label class="switch"><input id="set-font-date" type="checkbox"><span class="slider"></span></label>
       </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Use system auto-brightness</div><div class="setting-desc">Follow Android auto-brightness without affecting room-light auto-blackout</div></div>
+        <label class="switch"><input id="set-auto-brightness" type="checkbox" onchange="document.getElementById('set-brightness').disabled=this.checked"><span class="slider"></span></label>
+      </div>
       <div class="form-row" style="margin-top:12px;">
         <label for="set-brightness">Desk display brightness: <span id="set-brightness-val">50</span>%</label>
         <input id="set-brightness" type="range" min="1" max="100" oninput="document.getElementById('set-brightness-val').textContent=this.value">
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Prioritize Media page when playing</div><div class="setting-desc">Place Media directly beside Clock during playback and push Calendar further</div></div>
+        <label class="switch"><input id="set-media-prioritize" type="checkbox"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div><div class="setting-title">Slightly rounded corners</div><div class="setting-desc">Soften sharp card, button, and highlight corners natively</div></div>
+        <label class="switch"><input id="set-rounded-corners" type="checkbox" onchange="document.getElementById('set-corner-radius').disabled=!this.checked"><span class="slider"></span></label>
+      </div>
+      <div class="form-row" style="margin-top:10px;">
+        <label for="set-corner-radius">Corner rounding: <span id="set-corner-radius-val">6</span>dp</label>
+        <input id="set-corner-radius" type="range" min="2" max="12" value="6" oninput="document.getElementById('set-corner-radius-val').textContent=this.value">
       </div>
     </div>
 
@@ -1775,7 +1799,9 @@ async function saveCalendarPrefs() {
         syncBirthdays: document.getElementById("cal-birthdays").checked,
         syncTasks: document.getElementById("cal-tasks").checked,
         includeUndatedTasks: document.getElementById("cal-undated").checked,
-        weekStartMonday: document.getElementById("cal-week-mon").checked
+        weekStartMonday: document.getElementById("cal-week-mon").checked,
+        idleTimeoutEnabled: document.getElementById("cal-timeout-enabled").checked,
+        idleTimeoutSeconds: Number(document.getElementById("cal-timeout-sec").value)
       }
     };
     settingsCache = await api("/api/v1/settings", { method: "PATCH", body: JSON.stringify(payload) });
@@ -1823,6 +1849,12 @@ async function refreshCalendarTab() {
   document.getElementById("cal-tasks").checked = !!c.syncTasks;
   document.getElementById("cal-undated").checked = !!c.includeUndatedTasks;
   document.getElementById("cal-week-mon").checked = !!c.weekStartMonday;
+  const timeoutEn = c.idleTimeoutEnabled !== false;
+  const timeoutSec = c.idleTimeoutSeconds !== undefined ? Number(c.idleTimeoutSeconds) : 15;
+  document.getElementById("cal-timeout-enabled").checked = timeoutEn;
+  document.getElementById("cal-timeout-sec").value = String(timeoutSec);
+  document.getElementById("cal-timeout-sec").disabled = !timeoutEn;
+  document.getElementById("cal-timeout-sec-val").textContent = String(timeoutSec);
 
   const list = document.getElementById("visible-calendars-list");
   if (!st.calendars || !st.calendars.length) {
@@ -1954,8 +1986,18 @@ function applySettingsToForm(s) {
   supportedFontAxesMap = s.clock.supportedFontAxes || {};
   fontAxesDraft = cloneFontAxes(s.clock.fontAxes || {});
   renderFontAxesControlsWeb();
+  const autoBri = !!s.clock.autoBrightness;
+  document.getElementById("set-auto-brightness").checked = autoBri;
   document.getElementById("set-brightness").value = s.clock.deskBrightness;
+  document.getElementById("set-brightness").disabled = autoBri;
   document.getElementById("set-brightness-val").textContent = s.clock.deskBrightness;
+  document.getElementById("set-media-prioritize").checked = s.clock.mediaPrioritizePage !== false;
+  const roundedOn = s.clock.roundedCorners !== false;
+  const cornerDp = s.clock.cornerRadiusDp !== undefined ? Number(s.clock.cornerRadiusDp) : 6;
+  document.getElementById("set-rounded-corners").checked = roundedOn;
+  document.getElementById("set-corner-radius").value = String(cornerDp);
+  document.getElementById("set-corner-radius").disabled = !roundedOn;
+  document.getElementById("set-corner-radius-val").textContent = String(cornerDp);
 
   document.getElementById("set-amb-enabled").checked = !!s.ambient.enabled;
   document.getElementById("set-amb-start").value = minutesToHhMm(s.ambient.startMinutes);
@@ -2148,7 +2190,11 @@ async function saveAllSettings() {
       clockFont: document.getElementById("set-clock-font").value,
       applyFontToDate: document.getElementById("set-font-date").checked,
       fontAxes: fontAxesDraft,
-      deskBrightness: Number(document.getElementById("set-brightness").value)
+      autoBrightness: document.getElementById("set-auto-brightness").checked,
+      deskBrightness: Number(document.getElementById("set-brightness").value),
+      mediaPrioritizePage: document.getElementById("set-media-prioritize").checked,
+      roundedCorners: document.getElementById("set-rounded-corners").checked,
+      cornerRadiusDp: Number(document.getElementById("set-corner-radius").value)
     },
     ambient: {
       enabled: document.getElementById("set-amb-enabled").checked,

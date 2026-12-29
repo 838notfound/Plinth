@@ -57,6 +57,13 @@
             android:title="@string/pref_title_burn_in"
             app:iconSpaceReserved="false" />
 
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="pref_auto_brightness_enabled"
+            android:summary="@string/pref_summary_auto_brightness"
+            android:title="@string/pref_title_auto_brightness"
+            app:iconSpaceReserved="false" />
+
         <SeekBarPreference
             android:defaultValue="50"
             android:key="pref_desk_brightness"
@@ -64,6 +71,30 @@
             android:title="@string/pref_title_desk_brightness"
             app:iconSpaceReserved="false"
             app:min="1"
+            app:showSeekBarValue="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_media_prioritize_page"
+            android:summary="@string/pref_summary_media_prioritize"
+            android:title="@string/pref_title_media_prioritize"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_rounded_corners_enabled"
+            android:summary="@string/pref_summary_rounded_corners"
+            android:title="@string/pref_title_rounded_corners"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            android:defaultValue="6"
+            android:dependency="pref_rounded_corners_enabled"
+            android:key="pref_corner_radius_dp"
+            android:max="12"
+            android:title="@string/pref_title_corner_radius"
+            app:iconSpaceReserved="false"
+            app:min="2"
             app:showSeekBarValue="true" />
     </PreferenceCategory>
 
@@ -137,6 +168,23 @@
             android:title="@string/pref_title_cal_interval"
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="pref_calendar_timeout_enabled"
+            android:summary="@string/pref_summary_cal_timeout_enabled"
+            android:title="@string/pref_title_cal_timeout_enabled"
+            app:iconSpaceReserved="false" />
+
+        <SeekBarPreference
+            android:defaultValue="15"
+            android:dependency="pref_calendar_timeout_enabled"
+            android:key="pref_calendar_timeout_seconds"
+            android:max="120"
+            android:title="@string/pref_title_cal_timeout_seconds"
+            app:iconSpaceReserved="false"
+            app:min="5"
+            app:showSeekBarValue="true" />
     </PreferenceCategory>
 
     <PreferenceCategory
