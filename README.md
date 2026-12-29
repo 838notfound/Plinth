@@ -229,7 +229,8 @@ Because Plinth works **without Google Play Services**, it connects directly to G
 
 Plinth can act as a bedside music display and remote for a companion app on your phone or computer over the same Wi-Fi network:
 
-- As soon as media starts playing, the **Desk Clock** smoothly narrows to a **50/50 split** showing the track title, artist, elapsed time, **Previous / Play-Pause / Next**, an **Expand** button, and a **Dismiss** button to temporarily hide the bar.
+- As soon as media starts playing, the **Desk Clock** smoothly narrows to a **50/50 split** showing the track title, artist, elapsed time, **Previous / Play-Pause / Next**, an **Expand** button, and a **Dismiss** button to hide the bar.
+- Dismissing the miniplayer keeps it hidden across song changes and pauses until playback stops completely, while the **Today** quick glance beside the clock switches to show **Now Playing** (song title and artist) whenever media is actively playing.
 - Swipe right past the Calendar (or tap **Expand**) to open the **full-screen Media Controls** view with album cover art, album name, and a draggable seek bar.
 - Pausing freezes the timer cleanly while keeping the Play button ready; if left paused for 15 seconds (or dismissed), the Desk Clock gently returns to its normal full layout.
 

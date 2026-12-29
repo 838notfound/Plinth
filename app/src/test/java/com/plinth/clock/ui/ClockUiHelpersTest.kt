@@ -47,4 +47,33 @@ class ClockUiHelpersTest {
         assertEquals(6, PlinthCornerStyle.resolveRadiusDp(enabled = true, configuredDp = 6))
         assertEquals(12, PlinthCornerStyle.resolveRadiusDp(enabled = true, configuredDp = 24))
     }
+
+    @Test
+    fun mediaDismissPolicy_staysDismissedAcrossTrackChangesAndPauseResumeUntilStopped() {
+        var state = ClockMediaDismissPolicy.State(userDismissed = true, pausedCollapsed = false)
+        // Song change while playing stays dismissed.
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = true, isPlaying = true)
+        assertEquals(false, state.shouldShowCompactMedia(active = true))
+        assertEquals(true, state.shouldPrioritizeMediaPage(active = true, isPlaying = true))
+
+        // Pause and resume stay dismissed.
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = true, isPlaying = false)
+        assertEquals(false, state.shouldShowCompactMedia(active = true))
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = true, isPlaying = true)
+        assertEquals(false, state.shouldShowCompactMedia(active = true))
+
+        // Stopping clears dismiss so the next playback session shows the miniplayer.
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = false, isPlaying = false)
+        assertEquals(true, state.shouldShowCompactMedia(active = true))
+    }
+
+    @Test
+    fun mediaDismissPolicy_reopensAfterPauseTimeoutOnResume() {
+        var state = ClockMediaDismissPolicy.State(userDismissed = false, pausedCollapsed = true)
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = true, isPlaying = false)
+        assertEquals(false, state.shouldShowCompactMedia(active = true))
+
+        state = ClockMediaDismissPolicy.onMediaChanged(state, active = true, isPlaying = true)
+        assertEquals(true, state.shouldShowCompactMedia(active = true))
+    }
 }

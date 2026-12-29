@@ -119,9 +119,7 @@ class ClockActivity : AppCompatActivity() {
     private var windowBrightnessAnimator: ValueAnimator? = null
     private var lastBatteryIntent: Intent? = null
     private var lastCalendarSnapshot = CalendarCacheSnapshot(emptyList(), emptyList(), 0L, "")
-    private var clockMediaDismissed = false
-    private var lastObservedMediaTrackKey = ""
-    private var lastObservedMediaPlaying = false
+    private var mediaDismissState = ClockMediaDismissPolicy.State()
     private var isPausedCollapsePending = false
     private var currentPageOrder: List<ClockPagerPage> = ClockPageOrderHelper.DEFAULT_ORDER
     private var pendingPageOrderMediaActive: Boolean? = null
@@ -238,7 +236,7 @@ class ClockActivity : AppCompatActivity() {
         isPausedCollapsePending = false
         val state = MediaPlaybackStore.getState()
         if (state.active && !state.isPlaying) {
-            clockMediaDismissed = true
+            mediaDismissState = mediaDismissState.copy(pausedCollapsed = true)
             refreshMediaUi(resetDismiss = false)
         }
     }
@@ -777,7 +775,7 @@ class ClockActivity : AppCompatActivity() {
             binding.clockViewPager.setCurrentItem(indexOfPage(ClockPagerPage.MEDIA), true)
         }
         clockPageBinding.btnClockMediaDismiss.setOnClickListener {
-            clockMediaDismissed = true
+            mediaDismissState = mediaDismissState.copy(userDismissed = true)
             refreshMediaUi(resetDismiss = false)
         }
 
@@ -1474,10 +1472,34 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private fun updateTodayEventDisplay() {
+        val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
+        val media = MediaPlaybackStore.getState()
+        if (media.active && media.isPlaying) {
+            clockPageBinding.iconTodayEvents.setImageResource(R.drawable.ic_music_note)
+            clockPageBinding.iconTodayEvents.setColorFilter(accentColor)
+            clockPageBinding.textTodayHeader.setText(R.string.media_status_playing)
+            clockPageBinding.textTodayHeader.setTextColor(accentColor)
+            clockPageBinding.textTodayEventsEmpty.visibility = View.GONE
+            clockPageBinding.todayEventPrimary.visibility = View.VISIBLE
+            clockPageBinding.viewTodayEventBar.setBackgroundColor(accentColor)
+            clockPageBinding.textTodayEventTime.visibility = View.GONE
+            clockPageBinding.textTodayEventTitle.text =
+                media.title.ifBlank { getString(R.string.media_empty_title) }
+            clockPageBinding.textTodayEventSubtitle.text = media.artist
+            clockPageBinding.textTodayEventSubtitle.visibility =
+                if (media.artist.isBlank()) View.GONE else View.VISIBLE
+            clockPageBinding.textTodayEventSecondary.visibility = View.GONE
+            return
+        }
+
         val nowMs = System.currentTimeMillis()
         val use24h = PlinthPrefs.use24Hour(this)
-        val accentColor = ContextCompat.getColor(this, currentAccent.colorRes)
         val mutedColor = ContextCompat.getColor(this, R.color.plinth_text_muted)
+
+        clockPageBinding.iconTodayEvents.setImageResource(R.drawable.ic_event)
+        clockPageBinding.textTodayHeader.setText(R.string.clock_today_header)
+        clockPageBinding.textTodayEventTime.visibility = View.VISIBLE
+        clockPageBinding.textTodayEventSubtitle.visibility = View.GONE
 
         val summary = CalendarDateHelper.summarizeTodayUpcoming(lastCalendarSnapshot.items, nowMs)
         val upcoming = summary.upcomingItems
@@ -1553,37 +1575,39 @@ class ClockActivity : AppCompatActivity() {
 
     private fun dispatchMediaControl(action: MediaAction, seekPosMillis: Long?) {
         val (updated, _) = MediaPlaybackStore.dispatchControlAction(action, seekPosMillis)
-        if (updated.active && updated.isPlaying) {
-            clockMediaDismissed = false
-        }
+        mediaDismissState = ClockMediaDismissPolicy.onMediaChanged(
+            current = mediaDismissState,
+            active = updated.active,
+            isPlaying = updated.isPlaying
+        )
         refreshMediaUi(resetDismiss = false)
     }
 
     private fun clearActiveMediaSession() {
         MediaPlaybackStore.clearSession()
-        clockMediaDismissed = false
+        mediaDismissState = ClockMediaDismissPolicy.State()
         refreshMediaUi(resetDismiss = false)
     }
 
     private fun refreshMediaUi(resetDismiss: Boolean) {
         val state = MediaPlaybackStore.getState()
-        val trackKey = "${state.title}|${state.artist}|${state.album}"
         if (resetDismiss) {
-            val startedPlaying = state.active && state.isPlaying && !lastObservedMediaPlaying
-            val trackChangedWhileActive = state.active && trackKey != lastObservedMediaTrackKey
-            if (!state.active || startedPlaying || trackChangedWhileActive) {
-                clockMediaDismissed = false
+            val prev = mediaDismissState
+            mediaDismissState = ClockMediaDismissPolicy.onMediaChanged(
+                current = mediaDismissState,
+                active = state.active,
+                isPlaying = state.isPlaying
+            )
+            if (mediaDismissState != prev) {
                 mainHandler.removeCallbacks(collapsePausedClockMediaRunnable)
                 isPausedCollapsePending = false
             }
         }
-        lastObservedMediaTrackKey = trackKey
-        lastObservedMediaPlaying = state.active && state.isPlaying
 
         val nowRt = MediaPlaybackStore.currentRealtimeMs()
         mediaController.render(state, nowRt)
 
-        val pausedRemainingMs = if (state.active && !state.isPlaying && !clockMediaDismissed) {
+        val pausedRemainingMs = if (state.active && !state.isPlaying && mediaDismissState.shouldShowCompactMedia(state.active)) {
             val elapsedPausedMs = if (state.updatedAtWallMs > 0L) {
                 (System.currentTimeMillis() - state.updatedAtWallMs).coerceAtLeast(0L)
             } else {
@@ -1593,14 +1617,15 @@ class ClockActivity : AppCompatActivity() {
         } else {
             0L
         }
-        if (state.active && !state.isPlaying && !clockMediaDismissed && pausedRemainingMs == 0L) {
-            clockMediaDismissed = true
+        if (state.active && !state.isPlaying && mediaDismissState.shouldShowCompactMedia(state.active) && pausedRemainingMs == 0L) {
+            mediaDismissState = mediaDismissState.copy(pausedCollapsed = true)
         }
 
-        val showClockMedia = state.active && !clockMediaDismissed
-        val prioritizeMedia = state.active && (state.isPlaying || !clockMediaDismissed)
+        val showClockMedia = mediaDismissState.shouldShowCompactMedia(state.active)
+        val prioritizeMedia = mediaDismissState.shouldPrioritizeMediaPage(state.active, state.isPlaying)
         applyPageOrderIfIdle(prioritizeMedia)
         applyClockSplit(showClockMedia)
+        updateTodayEventDisplay()
         if (showClockMedia) {
             renderClockMediaPanel(state, nowRt)
             if (state.isPlaying) {

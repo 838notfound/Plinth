@@ -32,3 +32,22 @@ object ClockPageOrderHelper {
     fun computeOrder(prioritizeMedia: Boolean, mediaActive: Boolean): List<ClockPagerPage> =
         if (prioritizeMedia && mediaActive) MEDIA_FIRST_ORDER else DEFAULT_ORDER
 }
+
+object ClockMediaDismissPolicy {
+    data class State(
+        val userDismissed: Boolean = false,
+        val pausedCollapsed: Boolean = false
+    ) {
+        fun shouldShowCompactMedia(active: Boolean): Boolean =
+            active && !userDismissed && !pausedCollapsed
+
+        fun shouldPrioritizeMediaPage(active: Boolean, isPlaying: Boolean): Boolean =
+            active && (isPlaying || (!userDismissed && !pausedCollapsed))
+    }
+
+    fun onMediaChanged(current: State, active: Boolean, isPlaying: Boolean): State = when {
+        !active -> State(userDismissed = false, pausedCollapsed = false)
+        isPlaying -> current.copy(pausedCollapsed = false)
+        else -> current
+    }
+}

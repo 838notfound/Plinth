@@ -269,6 +269,19 @@
                             android:textColor="@color/plinth_text_clock_default"
                             android:textSize="14sp"
                             tools:text="Design Review" />
+
+                        <TextView
+                            android:id="@+id/text_today_event_subtitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:ellipsize="end"
+                            android:fontFamily="sans-serif"
+                            android:maxLines="1"
+                            android:textColor="@color/plinth_text_secondary"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            tools:text="Artist Name" />
                     </LinearLayout>
                 </LinearLayout>
 
