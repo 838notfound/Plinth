@@ -11,6 +11,28 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- Pure Blackout Layer (sits below controls overlay so single-tap reveals the toggle) -->
+    <FrameLayout
+        android:id="@+id/blackout_overlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/plinth_canvas_black"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/text_blackout_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:fontFamily="sans-serif"
+            android:text="@string/clock_blackout_hint"
+            android:textColor="#38FFFFFF"
+            android:textSize="13sp"
+            android:visibility="gone" />
+    </FrameLayout>
+
     <!-- Minimal Nougat Translucent Controls Overlay (Top + Bottom Bars) -->
     <RelativeLayout
         android:id="@+id/controls_overlay"
@@ -200,27 +222,5 @@
                 app:drawableTint="@color/plinth_text_primary" />
         </LinearLayout>
     </RelativeLayout>
-
-    <!-- Pure Blackout Layer (blocks accidental touches, double-tap to exit) -->
-    <FrameLayout
-        android:id="@+id/blackout_overlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/plinth_canvas_black"
-        android:clickable="true"
-        android:focusable="true"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/text_blackout_hint"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:fontFamily="sans-serif"
-            android:text="@string/clock_blackout_hint"
-            android:textColor="#38FFFFFF"
-            android:textSize="13sp"
-            android:visibility="gone" />
-    </FrameLayout>
 
 </FrameLayout>

@@ -330,7 +330,7 @@ Plinth exposes a straightforward JSON REST API under `/api/v1/*` with optional P
 
 ### Stack & Targets
 - **Language & UI:** Kotlin, classic Android XML Views, ViewBinding — strictly styled to **Android 7 Material Design 1** (no Jetpack Compose, no Material 3, no GMS)
-- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.4`)
+- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.5`)
 - **Tooling:** Gradle `8.9`, AGP `8.5.2`, Kotlin `1.9.25`, Java `17`
 - **Dependencies:** Standard AndroidX libraries (`appcompat`, `core-ktx`, `preference-ktx`, `constraintlayout`, `recyclerview`, `viewpager2`) and `material:1.4.0` (used solely for the classic `FloatingActionButton`)
 - **Companion API Spec:** [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md)

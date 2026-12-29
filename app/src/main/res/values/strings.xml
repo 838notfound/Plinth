@@ -8,6 +8,7 @@
     <string name="action_alarms">Alarms</string>
     <string name="action_settings">Settings</string>
     <string name="action_blackout">Blackout</string>
+    <string name="action_blackout_off">Exit blackout</string>
     <string name="action_quick_dim">Toggle quick dim</string>
     <string name="action_auto_light">Toggle auto light blackout</string>
     <string name="clock_auto_light_on">Auto light blackout on (&lt; %1$d lx)</string>

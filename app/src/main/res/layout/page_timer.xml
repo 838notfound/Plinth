@@ -11,17 +11,16 @@
     android:paddingEnd="@dimen/plinth_space_lg"
     android:paddingBottom="@dimen/plinth_space_md">
 
-    <!-- Top Header: Mode Tabs + Small Clock + Settings + JSON Export -->
-    <LinearLayout
+    <!-- Top Header: Mode Tabs + Centered Active Clock + Export & Settings -->
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="44dp">
 
         <LinearLayout
             android:id="@+id/timer_mode_tabs_container"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:layout_gravity="start|center_vertical"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -88,44 +87,53 @@
             </LinearLayout>
         </LinearLayout>
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
         <TextView
             android:id="@+id/text_timer_current_clock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="10dp"
-            android:fontFamily="sans-serif"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_media_btn_frame"
+            android:fontFamily="sans-serif-medium"
             android:fontFeatureSettings="tnum"
-            android:textColor="@color/plinth_text_secondary"
-            android:textSize="14sp"
+            android:letterSpacing="0.06"
+            android:paddingStart="14dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="4dp"
+            android:textColor="@color/plinth_text_primary"
+            android:textSize="18sp"
             android:visibility="gone"
             tools:text="16:45"
             tools:visibility="visible" />
 
-        <ImageButton
-            android:id="@+id/btn_timer_export"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/timer_export_json"
-            android:scaleType="center"
-            android:src="@drawable/ic_download"
-            app:tint="@color/plinth_text_secondary" />
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="end|center_vertical"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/btn_timer_settings"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/timer_settings_title"
-            android:scaleType="center"
-            android:src="@drawable/ic_settings"
-            app:tint="@color/plinth_text_secondary" />
-    </LinearLayout>
+            <ImageButton
+                android:id="@+id/btn_timer_export"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/timer_export_json"
+                android:scaleType="center"
+                android:src="@drawable/ic_download"
+                app:tint="@color/plinth_text_secondary" />
+
+            <ImageButton
+                android:id="@+id/btn_timer_settings"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/timer_settings_title"
+                android:scaleType="center"
+                android:src="@drawable/ic_settings"
+                app:tint="@color/plinth_text_secondary" />
+        </LinearLayout>
+    </FrameLayout>
 
     <View
         android:layout_width="match_parent"

@@ -236,7 +236,7 @@ class ClockActivity : AppCompatActivity() {
     }
 
     private val hideControlsRunnable = Runnable {
-        setControlsVisible(false)
+        setControlsVisible(false, dimBackIfBlackedOut = true)
     }
 
     private val hideBlackoutHintRunnable = Runnable {
@@ -701,7 +701,7 @@ class ClockActivity : AppCompatActivity() {
         }
 
         binding.controlsOverlay.setOnClickListener {
-            setControlsVisible(false)
+            setControlsVisible(false, dimBackIfBlackedOut = true)
         }
 
         binding.btnAlarms.setOnClickListener {
@@ -763,9 +763,14 @@ class ClockActivity : AppCompatActivity() {
         })
 
         binding.btnBlackoutNow.setOnClickListener {
-            manualOverrideUntilScheduleExits = false
-            manualOverrideUntilLightBright = false
-            enterBlackoutMode(manual = true)
+            if (displayState != DisplayState.NORMAL) {
+                exitBlackoutMode(suppressCurrentSchedule = true)
+                setControlsVisible(false, dimBackIfBlackedOut = false)
+            } else {
+                manualOverrideUntilScheduleExits = false
+                manualOverrideUntilLightBright = false
+                enterBlackoutMode(manual = true)
+            }
         }
     }
 
@@ -776,7 +781,7 @@ class ClockActivity : AppCompatActivity() {
                 override fun onDown(e: MotionEvent): Boolean = true
 
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    showBlackoutHintBriefly()
+                    setControlsVisible(!controlsVisible, dimBackIfBlackedOut = true)
                     return true
                 }
 
@@ -879,6 +884,7 @@ class ClockActivity : AppCompatActivity() {
         cancelDisplayFades()
 
         setControlsVisible(false)
+        updateBlackoutToggleUi()
         binding.clockViewPager.isUserInputEnabled = false
         binding.textBlackoutHint.visibility = View.GONE
 
@@ -953,6 +959,7 @@ class ClockActivity : AppCompatActivity() {
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
         refreshTimerUi()
+        updateBlackoutToggleUi()
         scheduleNextTick()
         scheduleProximityReBlackout()
     }
@@ -1005,6 +1012,7 @@ class ClockActivity : AppCompatActivity() {
         updateTodayEventDisplay()
         refreshMediaUi(resetDismiss = false)
         refreshTimerUi()
+        updateBlackoutToggleUi()
         scheduleNextTick()
     }
 
@@ -1070,11 +1078,33 @@ class ClockActivity : AppCompatActivity() {
         mainHandler.postDelayed(hideBlackoutHintRunnable, BLACKOUT_HINT_DURATION_MS)
     }
 
-    private fun setControlsVisible(visible: Boolean) {
+    private fun setControlsVisible(visible: Boolean, dimBackIfBlackedOut: Boolean = false) {
+        val wasVisible = controlsVisible
         controlsVisible = visible
         mainHandler.removeCallbacks(hideControlsRunnable)
         binding.controlsOverlay.animate().cancel()
         if (visible) {
+            updateBlackoutToggleUi()
+            if (displayState == DisplayState.AMBIENT_BLACKOUT) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                val wakePct = PlinthPrefs.getAmbientWakeBrightness(this)
+                val peekWindow = (MIN_WINDOW_BRIGHTNESS + (wakePct / 100f) * 0.99f).coerceIn(0.18f, 1.0f)
+                if (PlinthPrefs.isRootBacklightEnabled(this)) {
+                    mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
+                    BacklightController.setWakeBrightness(
+                        context = this,
+                        wakePercent = wakePct.coerceAtLeast(15),
+                        animate = true,
+                        durationMs = 220L
+                    ) { success ->
+                        if (!success && controlsVisible && displayState == DisplayState.AMBIENT_BLACKOUT) {
+                            animateWindowBrightness(peekWindow, 220L)
+                        }
+                    }
+                } else {
+                    animateWindowBrightness(peekWindow, 220L)
+                }
+            }
             binding.controlsOverlay.alpha = 0f
             binding.controlsOverlay.visibility = View.VISIBLE
             binding.controlsOverlay.animate()
@@ -1082,13 +1112,43 @@ class ClockActivity : AppCompatActivity() {
                 .setDuration(180L)
                 .start()
             resetControlsAutoHide()
-        } else if (binding.controlsOverlay.visibility == View.VISIBLE) {
-            binding.controlsOverlay.animate()
-                .alpha(0f)
-                .setDuration(180L)
-                .withEndAction { binding.controlsOverlay.visibility = View.GONE }
-                .start()
+        } else {
+            if (binding.controlsOverlay.visibility == View.VISIBLE) {
+                binding.controlsOverlay.animate()
+                    .alpha(0f)
+                    .setDuration(180L)
+                    .withEndAction { binding.controlsOverlay.visibility = View.GONE }
+                    .start()
+            }
+            if (wasVisible && dimBackIfBlackedOut && displayState == DisplayState.AMBIENT_BLACKOUT) {
+                val useRoot = PlinthPrefs.isRootBacklightEnabled(this)
+                val useSleep = PlinthPrefs.useNonRootDisplaySleep(this)
+                if (useRoot) {
+                    mainHandler.removeCallbacks(delayedRootBacklightOffRunnable)
+                    mainHandler.postDelayed(delayedRootBacklightOffRunnable, 150L)
+                } else {
+                    animateWindowBrightness(MIN_WINDOW_BRIGHTNESS, DISPLAY_FADE_OFF_MS)
+                    if (useSleep) {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            }
         }
+    }
+
+    private fun updateBlackoutToggleUi() {
+        val isBlackedOut = displayState != DisplayState.NORMAL
+        val tintColor = ContextCompat.getColor(
+            this,
+            if (isBlackedOut) currentAccent.colorRes else R.color.plinth_text_primary
+        )
+        val iconRes = if (isBlackedOut) R.drawable.ic_visibility else R.drawable.ic_visibility_off
+        binding.btnBlackoutNow.setText(
+            if (isBlackedOut) R.string.action_blackout_off else R.string.action_blackout
+        )
+        binding.btnBlackoutNow.setTextColor(tintColor)
+        binding.btnBlackoutNow.setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0)
+        TextViewCompat.setCompoundDrawableTintList(binding.btnBlackoutNow, ColorStateList.valueOf(tintColor))
     }
 
     private fun resetControlsAutoHide() {
@@ -1106,6 +1166,7 @@ class ClockActivity : AppCompatActivity() {
         calendarController.applyAccent(accentColor)
         mediaController.applyAccent(accentColor)
         applyAutoLightButtonTint()
+        updateBlackoutToggleUi()
         updateBatteryUi(lastBatteryIntent)
         updateNextAlarmDisplay()
         updateTodayEventDisplay()
@@ -1228,6 +1289,9 @@ class ClockActivity : AppCompatActivity() {
             SimpleDateFormat("EEEE", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
         clockPageBinding.textDate.text =
             SimpleDateFormat("MMM d", Locale.getDefault()).format(now).uppercase(Locale.getDefault())
+        if (::timerController.isInitialized) {
+            timerController.updateCurrentClock()
+        }
     }
 
     private fun updateBatteryUi(intent: Intent?) {
@@ -1432,9 +1496,7 @@ class ClockActivity : AppCompatActivity() {
         val lp = clockPageBinding.zoneGuideline.layoutParams as? ConstraintLayout.LayoutParams
         val splitChanged = lp != null && abs(lp.guidePercent - targetPercent) > 0.001f
         if (splitChanged && lp != null) {
-            lp.guidePercent = targetPercent
-            clockPageBinding.zoneGuideline.layoutParams = lp
-            clockPageBinding.zoneGuideline.requestLayout()
+            clockPageBinding.zoneGuideline.setGuidelinePercent(targetPercent)
             clockPageBinding.primaryClockZone.requestLayout()
             clockPageBinding.clockContentContainer.requestLayout()
         }

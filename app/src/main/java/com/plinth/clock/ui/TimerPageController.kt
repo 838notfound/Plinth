@@ -180,6 +180,7 @@ class TimerPageController(
         binding.btnTimerPlayPause.imageTintList = ColorStateList.valueOf(color)
         val strokePx = (1 * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
         (binding.btnTimerPlayPause.background.mutate() as? GradientDrawable)?.setStroke(strokePx, color)
+        (binding.textTimerCurrentClock.background.mutate() as? GradientDrawable)?.setStroke(strokePx, color)
         binding.progressTimerBar.progressTintList = ColorStateList.valueOf(color)
         binding.progressTimerBar.progressBackgroundTintList =
             ColorStateList.valueOf(ContextCompat.getColor(context, R.color.plinth_divider_subtle))
@@ -282,6 +283,10 @@ class TimerPageController(
             binding.btnTimerPlayPause.setImageResource(R.drawable.ic_play_arrow)
             binding.btnTimerPlayPause.contentDescription = context.getString(R.string.timer_resume)
         }
+    }
+
+    fun updateCurrentClock() {
+        renderSmallClock(currentSnapshot.status != TimerStatus.IDLE)
     }
 
     private fun renderSmallClock(show: Boolean) {
