@@ -14,16 +14,20 @@
     </string-array>
 
     <string-array name="clock_font_entries">
-        <item>Roboto (Default)</item>
+        <item>Roboto (Default · Variable)</item>
+        <item>Google Sans Flex (Variable)</item>
+        <item>Montserrat (Variable)</item>
         <item>Barlow Condensed</item>
         <item>Roboto Mono</item>
         <item>Rubik</item>
         <item>Roboto Slab</item>
         <item>Space Grotesk</item>
-        <item>Inter</item>
+        <item>Inter (Variable)</item>
     </string-array>
     <string-array name="clock_font_values">
         <item>default</item>
+        <item>google_sans_flex</item>
+        <item>montserrat</item>
         <item>barlow_condensed</item>
         <item>roboto_mono</item>
         <item>rubik</item>

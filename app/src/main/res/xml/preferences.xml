@@ -38,6 +38,11 @@
             app:iconSpaceReserved="false"
             app:useSimpleSummaryProvider="true" />
 
+        <Preference
+            android:key="pref_clock_font_axes"
+            android:title="@string/pref_title_clock_font_axes"
+            app:iconSpaceReserved="false" />
+
         <SwitchPreferenceCompat
             android:defaultValue="false"
             android:key="pref_clock_font_apply_date"

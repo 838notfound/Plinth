@@ -29,15 +29,46 @@ enum class AccentOption(
 enum class ClockFontOption(
     val key: String,
     @FontRes val displayFontRes: Int?,
-    @FontRes val labelFontRes: Int?
+    @FontRes val labelFontRes: Int?,
+    val variableFontAsset: String? = null,
+    val italicVariableFontAsset: String? = null
 ) {
-    DEFAULT("default", null, null),
+    DEFAULT(
+        key = "default",
+        displayFontRes = null,
+        labelFontRes = null,
+        variableFontAsset = "fonts/roboto_vf.ttf",
+        italicVariableFontAsset = "fonts/roboto_italic_vf.ttf"
+    ),
+    GOOGLE_SANS_FLEX(
+        key = "google_sans_flex",
+        displayFontRes = null,
+        labelFontRes = null,
+        variableFontAsset = "fonts/google_sans_flex_vf.ttf",
+        italicVariableFontAsset = null
+    ),
+    MONTSERRAT(
+        key = "montserrat",
+        displayFontRes = null,
+        labelFontRes = null,
+        variableFontAsset = "fonts/montserrat_vf.ttf",
+        italicVariableFontAsset = "fonts/montserrat_italic_vf.ttf"
+    ),
     BARLOW_CONDENSED("barlow_condensed", R.font.barlow_condensed_light, R.font.barlow_condensed_medium),
     ROBOTO_MONO("roboto_mono", R.font.roboto_mono_light, R.font.roboto_mono_medium),
     RUBIK("rubik", R.font.rubik_light, R.font.rubik_medium),
     ROBOTO_SLAB("roboto_slab", R.font.roboto_slab_light, R.font.roboto_slab_medium),
     SPACE_GROTESK("space_grotesk", R.font.space_grotesk_light, R.font.space_grotesk_medium),
-    INTER("inter", R.font.inter_light, R.font.inter_medium);
+    INTER(
+        key = "inter",
+        displayFontRes = R.font.inter_light,
+        labelFontRes = R.font.inter_medium,
+        variableFontAsset = "fonts/inter_vf.ttf",
+        italicVariableFontAsset = "fonts/inter_italic_vf.ttf"
+    );
+
+    val supportsVariableAxes: Boolean
+        get() = ClockVariableFontSpec.axesFor(key).isNotEmpty()
 
     companion object {
         fun fromKey(key: String?): ClockFontOption =
@@ -50,6 +81,8 @@ object PlinthPrefs {
     const val KEY_SHOW_SECONDS = "pref_show_seconds"
     const val KEY_ACCENT_COLOR = "pref_accent_color"
     const val KEY_CLOCK_FONT = "pref_clock_font"
+    const val KEY_CLOCK_FONT_AXES = "pref_clock_font_axes"
+    const val KEY_CLOCK_FONT_AXES_JSON = "pref_clock_font_axes_json"
     const val KEY_CLOCK_FONT_APPLY_DATE = "pref_clock_font_apply_date"
     const val KEY_BURN_IN_SHIFT = "pref_burn_in_shift"
     const val KEY_DESK_BRIGHTNESS = "pref_desk_brightness"
@@ -293,6 +326,30 @@ object PlinthPrefs {
 
     fun setClockFontOption(context: Context, key: String) {
         prefs(context).edit().putString(KEY_CLOCK_FONT, ClockFontOption.fromKey(key).key).apply()
+    }
+
+    fun getAllClockFontAxes(context: Context): Map<String, Map<String, Float>> {
+        val raw = prefs(context).getString(KEY_CLOCK_FONT_AXES_JSON, "").orEmpty()
+        return ClockVariableFontSpec.parseAllAxesJson(raw)
+    }
+
+    fun getClockFontAxesFor(context: Context, fontKey: String): Map<String, Float> =
+        getAllClockFontAxes(context)[fontKey].orEmpty()
+
+    fun setClockFontAxesFor(context: Context, fontKey: String, axes: Map<String, Float>) {
+        val all = getAllClockFontAxes(context).toMutableMap()
+        if (axes.isEmpty()) {
+            all.remove(fontKey)
+        } else {
+            all[fontKey] = axes.toMap()
+        }
+        setAllClockFontAxes(context, all)
+    }
+
+    fun setAllClockFontAxes(context: Context, allAxes: Map<String, Map<String, Float>>) {
+        prefs(context).edit()
+            .putString(KEY_CLOCK_FONT_AXES_JSON, ClockVariableFontSpec.serializeAllAxes(allAxes))
+            .apply()
     }
 
     fun applyClockFontToDate(context: Context): Boolean =

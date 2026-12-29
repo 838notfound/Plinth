@@ -129,6 +129,13 @@
     <string name="pref_summary_show_seconds">Display seconds beside the desk clock</string>
     <string name="pref_title_accent">Accent color</string>
     <string name="pref_title_clock_font">Clock font</string>
+    <string name="pref_title_clock_font_axes">Variable font axes</string>
+    <string name="pref_summary_clock_font_axes_static">Not supported by this static font</string>
+    <string name="pref_summary_clock_font_axes_api24">Requires Android 8.0+ (uses default style on Android 7)</string>
+    <string name="font_axes_dialog_title">Font axes · %1$s</string>
+    <string name="font_axes_preview_sample">12:45</string>
+    <string name="font_axes_reset">Reset</string>
+    <string name="font_axes_api24_note">Live variable axes require Android 8.0+. Saved values still sync to the Web UI and API.</string>
     <string name="pref_title_clock_font_date">Apply clock font to day &amp; date</string>
     <string name="pref_summary_clock_font_date">Also use the selected clock font for day of week and date</string>
     <string name="pref_title_burn_in">Burn-in pixel shift</string>

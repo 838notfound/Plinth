@@ -1,4 +1,4 @@
-# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v1.3.5)
+# Plinth Client Integration Guidelines (LAN Alarm, Timer & Media Control API) (v2.0.0)
 
 Use this specification when building an external companion app (mobile, desktop, CLI, or web client) that manages alarms and mirrors/controls media playback on a **Plinth** desk clock over your local network.
 
@@ -443,7 +443,13 @@ Returns every device preference category and runtime status:
 Updates any subset of categories/fields.
 - **Validation constraints:**
   - `clock.accentColor`: `"teal" | "amber" | "blue_grey" | "red"`
-  - `clock.clockFont`: `"default" | "barlow_condensed" | "roboto_mono" | "rubik" | "roboto_slab" | "space_grotesk" | "inter"`
+  - `clock.clockFont`: `"default" | "google_sans_flex" | "montserrat" | "barlow_condensed" | "roboto_mono" | "rubik" | "roboto_slab" | "space_grotesk" | "inter"`
+  - `clock.fontAxes`: object mapping variable font keys to `{axisTag: number}` overrides (Android 8.0+ renders live; saved & synced on Android 7):
+    - `"google_sans_flex"`: `wght` (`1..1000`), `wdth` (`25..151`), `opsz` (`1..144`), `ROND` (`0..100`), `slnt` (`-10..0`)
+    - `"default"` (Roboto): `wght` (`100..900`), `wdth` (`75..100`), `ital` (`0 | 1`)
+    - `"inter"`: `wght` (`100..900`), `opsz` (`14..32`), `ital` (`0 | 1`)
+    - `"montserrat"`: `wght` (`100..900`), `ital` (`0 | 1`)
+  - `clock.supportedFontAxes` (read-only in `GET /api/v1/settings`): axis descriptors (`tag`, `label`, `min`, `max`, `default`, `step`, `isToggle`) per variable font.
   - `clock.applyFontToDate`: `boolean`
   - `clock.deskBrightness`: `1..100`
   - `calendar.lookahead`: `"7" | "14" | "30" | "60" | "month_end"`

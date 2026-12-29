@@ -247,7 +247,12 @@ Open **Settings → Clock** to tailor Plinth to your nightstand:
   - `Amber 300` *(warm and easy on the eyes)*
   - `Blue Grey 300` *(subtle and minimal)*
   - `Red 300 (Night Vision)` *(great for dark bedrooms)*
-- **Clock font:** Choose between **Roboto (Default)**, **Barlow Condensed**, **Roboto Mono**, **Rubik**, **Roboto Slab**, **Space Grotesk**, or **Inter** — plus an optional toggle to apply your chosen font to the day and date as well.
+- **Clock font:** Choose between **Roboto (Default · Variable)**, **Google Sans Flex (Variable)**, **Montserrat (Variable)**, **Barlow Condensed**, **Roboto Mono**, **Rubik**, **Roboto Slab**, **Space Grotesk**, or **Inter (Variable)** — plus an optional toggle to apply your chosen font to the day and date as well.
+- **Variable font axes (Android 8.0+, Web UI & API):** Tune each variable font directly on its supported OpenType axes with a live clock preview:
+  - **Google Sans Flex:** Weight (`wght`), Width (`wdth`), Optical size (`opsz`), Roundness (`ROND`), Slant (`slnt`)
+  - **Roboto:** Weight (`wght`), Width (`wdth`), Italic (`ital`)
+  - **Inter:** Weight (`wght`), Optical size (`opsz`), Italic (`ital`)
+  - **Montserrat:** Weight (`wght`), Italic (`ital`)
 - **Burn-in pixel shift:** Subtly nudges the layout a few pixels every 60 seconds (recommended for OLED/AMOLED displays).
 - **Desk display brightness:** Fine-tune your preferred resting brightness from `1%` to `100%`.
 
@@ -330,7 +335,7 @@ Plinth exposes a straightforward JSON REST API under `/api/v1/*` with optional P
 
 ### Stack & Targets
 - **Language & UI:** Kotlin, classic Android XML Views, ViewBinding — strictly styled to **Android 7 Material Design 1** (no Jetpack Compose, no Material 3, no GMS)
-- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `1.3.5`)
+- **SDK Targets:** `minSdk = 24`, `targetSdk = 25`, `compileSdk = 34` (current version `2.0.0`)
 - **Tooling:** Gradle `8.9`, AGP `8.5.2`, Kotlin `1.9.25`, Java `17`
 - **Dependencies:** Standard AndroidX libraries (`appcompat`, `core-ktx`, `preference-ktx`, `constraintlayout`, `recyclerview`, `viewpager2`) and `material:1.4.0` (used solely for the classic `FloatingActionButton`)
 - **Companion API Spec:** [PLINTH_CLIENT_GUIDELINES.md](PLINTH_CLIENT_GUIDELINES.md)

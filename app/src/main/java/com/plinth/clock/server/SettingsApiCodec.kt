@@ -6,6 +6,7 @@ import com.plinth.clock.alarm.StorageAudioHelper
 import com.plinth.clock.ambient.AmbientLightState
 import com.plinth.clock.ambient.BacklightController
 import com.plinth.clock.prefs.ClockFontOption
+import com.plinth.clock.prefs.ClockVariableFontSpec
 import com.plinth.clock.prefs.PlinthPrefs
 import org.json.JSONArray
 import org.json.JSONObject
@@ -50,7 +51,8 @@ data class PlinthSettingsSnapshot(
     val activeWebPort: Int,
     val webPinSet: Boolean,
     val allFilesGranted: Boolean,
-    val soundsFolder: String
+    val soundsFolder: String,
+    val clockFontAxes: Map<String, Map<String, Float>> = emptyMap()
 )
 
 data class SettingsPatchResult(
@@ -87,6 +89,8 @@ object SettingsApiCodec {
                     put("accentColor", s.accentColor)
                     put("clockFont", s.clockFont)
                     put("applyFontToDate", s.applyFontToDate)
+                    put("fontAxes", ClockVariableFontSpec.allAxesToJson(s.clockFontAxes))
+                    put("supportedFontAxes", ClockVariableFontSpec.supportedAxesDescriptorToJson())
                     put("burnInShift", s.burnInShift)
                     put("deskBrightness", s.deskBrightness)
                 }
@@ -196,13 +200,21 @@ object SettingsApiCodec {
             if (raw !in VALID_CLOCK_FONTS) {
                 return Result.failure(
                     IllegalArgumentException(
-                        "'clock.clockFont' must be default, barlow_condensed, roboto_mono, rubik, roboto_slab, space_grotesk, or inter"
+                        "'clock.clockFont' must be default, google_sans_flex, montserrat, barlow_condensed, roboto_mono, rubik, roboto_slab, space_grotesk, or inter"
                     )
                 )
             }
             raw
         } else {
             current.clockFont
+        }
+        val clockFontAxes = if (clockObj != null && clockObj.has("fontAxes") && !clockObj.isNull("fontAxes")) {
+            val axesObj = clockObj.optJSONObject("fontAxes")
+                ?: return Result.failure(IllegalArgumentException("'clock.fontAxes' must be a JSON object"))
+            ClockVariableFontSpec.parseAxesPatchObject(axesObj, current.clockFontAxes)
+                .getOrElse { return Result.failure(it) }
+        } else {
+            current.clockFontAxes
         }
         val applyFontToDate = clockObj?.optBooleanOrNull("applyFontToDate") ?: current.applyFontToDate
         val burnInShift = clockObj?.optBooleanOrNull("burnInShift") ?: current.burnInShift
@@ -378,6 +390,7 @@ object SettingsApiCodec {
             accentColor = accentColor,
             clockFont = clockFont,
             applyFontToDate = applyFontToDate,
+            clockFontAxes = clockFontAxes,
             burnInShift = burnInShift,
             deskBrightness = deskBrightness,
             lookahead = lookahead,
@@ -438,6 +451,7 @@ object SettingsApiCodec {
             accentColor = PlinthPrefs.getAccentOption(context).key,
             clockFont = PlinthPrefs.getClockFontOption(context).key,
             applyFontToDate = PlinthPrefs.applyClockFontToDate(context),
+            clockFontAxes = PlinthPrefs.getAllClockFontAxes(context),
             burnInShift = PlinthPrefs.isBurnInShiftEnabled(context),
             deskBrightness = PlinthPrefs.getDeskBrightness(context),
             lookahead = PlinthPrefs.getCalendarLookaheadOption(context),
@@ -481,6 +495,7 @@ object SettingsApiCodec {
         PlinthPrefs.setAccentOption(context, s.accentColor)
         PlinthPrefs.setClockFontOption(context, s.clockFont)
         PlinthPrefs.setApplyClockFontToDate(context, s.applyFontToDate)
+        PlinthPrefs.setAllClockFontAxes(context, s.clockFontAxes)
         PlinthPrefs.setBurnInShiftEnabled(context, s.burnInShift)
         PlinthPrefs.setDeskBrightness(context, s.deskBrightness)
 

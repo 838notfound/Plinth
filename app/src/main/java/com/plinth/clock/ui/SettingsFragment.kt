@@ -19,10 +19,13 @@ import android.text.InputType
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SwitchCompat
 import androidx.core.content.ContextCompat
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -47,8 +50,12 @@ import com.plinth.clock.config.PlinthConfigCodec
 import com.plinth.clock.config.PlinthConfigManager
 import com.plinth.clock.config.PlinthConfigParseResult
 import com.plinth.clock.databinding.DialogAmbientLightBinding
+import com.plinth.clock.databinding.DialogFontAxesBinding
 import com.plinth.clock.databinding.DialogOauthCredentialsBinding
 import com.plinth.clock.databinding.DialogOauthSigninBinding
+import com.plinth.clock.prefs.ClockFontLoader
+import com.plinth.clock.prefs.ClockFontOption
+import com.plinth.clock.prefs.ClockVariableFontSpec
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServerService
 import com.plinth.clock.server.AlarmWebServerState
@@ -60,6 +67,7 @@ import java.util.concurrent.Executors
 
 class SettingsFragment : PreferenceFragmentCompat() {
 
+    private var fontAxesPref: Preference? = null
     private var startTimePref: Preference? = null
     private var endTimePref: Preference? = null
     private var daysPref: Preference? = null
@@ -235,6 +243,17 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         findPreference<ListPreference>(PlinthPrefs.KEY_ACCENT_COLOR)?.setOnPreferenceChangeListener { _, _ ->
             activity?.recreate()
+            true
+        }
+
+        fontAxesPref = findPreference(PlinthPrefs.KEY_CLOCK_FONT_AXES)
+        findPreference<ListPreference>(PlinthPrefs.KEY_CLOCK_FONT)?.setOnPreferenceChangeListener { _, newValue ->
+            val key = (newValue as? String) ?: ClockFontOption.DEFAULT.key
+            refreshFontAxesSummary(key)
+            true
+        }
+        fontAxesPref?.setOnPreferenceClickListener {
+            showClockFontAxesDialog()
             true
         }
 
@@ -428,6 +447,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     private fun refreshDynamicSummaries() {
         val ctx = context ?: return
+        refreshFontAxesSummary(PlinthPrefs.getClockFontOption(ctx).key)
         updateScheduleTimeSummaries(PlinthPrefs.use24Hour(ctx))
         daysPref?.summary = AlarmTimeCalculator.formatDaysSummary(PlinthPrefs.getAmbientDaysMask(ctx))
         refreshLightSummaries()
@@ -435,6 +455,165 @@ class SettingsFragment : PreferenceFragmentCompat() {
         refreshCalendarSummaries()
         refreshWebServerSummaries()
         refreshStorageSummary()
+    }
+
+    private fun refreshFontAxesSummary(fontKey: String) {
+        val ctx = context ?: return
+        val opt = ClockFontOption.fromKey(fontKey)
+        val axes = ClockVariableFontSpec.axesFor(opt.key)
+        if (axes.isEmpty()) {
+            fontAxesPref?.isEnabled = false
+            fontAxesPref?.setSummary(R.string.pref_summary_clock_font_axes_static)
+            return
+        }
+        fontAxesPref?.isEnabled = true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            fontAxesPref?.setSummary(R.string.pref_summary_clock_font_axes_api24)
+            return
+        }
+        val saved = PlinthPrefs.getClockFontAxesFor(ctx, opt.key)
+        fontAxesPref?.summary = ClockVariableFontSpec.formatSummary(opt.key, saved)
+    }
+
+    private fun showClockFontAxesDialog() {
+        val ctx = requireContext()
+        val fontOption = PlinthPrefs.getClockFontOption(ctx)
+        val axes = ClockVariableFontSpec.axesFor(fontOption.key)
+        if (axes.isEmpty()) return
+
+        val b = DialogFontAxesBinding.inflate(layoutInflater)
+        val working = ClockVariableFontSpec.resolvedValuesFor(
+            fontOption.key,
+            PlinthPrefs.getClockFontAxesFor(ctx, fontOption.key)
+        ).toMutableMap()
+
+        val primaryText = ContextCompat.getColor(ctx, R.color.plinth_text_primary)
+        val secondaryText = ContextCompat.getColor(ctx, R.color.plinth_text_secondary)
+        val isApi26Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        b.textFontAxesApiNote.visibility = if (isApi26Plus) View.GONE else View.VISIBLE
+
+        val fontEntries = resources.getStringArray(R.array.clock_font_entries)
+        val fontValues = resources.getStringArray(R.array.clock_font_values)
+        val fontDisplayName = fontValues.indexOf(fontOption.key)
+            .takeIf { it in fontEntries.indices }
+            ?.let { fontEntries[it] }
+            ?: fontOption.key
+
+        fun updatePreview() {
+            val tf = ClockFontLoader.loadSingleTypeface(
+                context = ctx,
+                fontOption = fontOption,
+                axisOverrides = working,
+                weightOffset = 0f,
+                forceVariable = true
+            )
+            if (tf != null) {
+                b.textFontAxesPreview.typeface = tf
+            }
+            b.textFontAxesPreview.fontFeatureSettings = "tnum"
+        }
+
+        val syncCallbacks = ArrayList<() -> Unit>(axes.size)
+        val padTopPx = (8 * resources.displayMetrics.density).toInt()
+        val padBottomPx = (4 * resources.displayMetrics.density).toInt()
+
+        for (axis in axes) {
+            if (axis.isToggle) {
+                val row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, padTopPx, 0, padBottomPx)
+                }
+                val lbl = TextView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = "${axis.label} (${axis.tag})"
+                    textSize = 14f
+                    setTextColor(primaryText)
+                }
+                val sw = SwitchCompat(ctx).apply {
+                    isChecked = (working[axis.tag] ?: axis.defaultValue) >= 0.5f
+                    setOnCheckedChangeListener { _, checked ->
+                        working[axis.tag] = if (checked) 1f else 0f
+                        updatePreview()
+                    }
+                }
+                row.addView(lbl)
+                row.addView(sw)
+                b.containerFontAxesControls.addView(row)
+                syncCallbacks.add {
+                    sw.isChecked = (working[axis.tag] ?: axis.defaultValue) >= 0.5f
+                }
+            } else {
+                val header = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, padTopPx, 0, 0)
+                }
+                val lbl = TextView(ctx).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    text = "${axis.label} (${axis.tag})"
+                    textSize = 13f
+                    setTextColor(primaryText)
+                }
+                val valText = TextView(ctx).apply {
+                    textSize = 13f
+                    fontFeatureSettings = "tnum"
+                    setTextColor(secondaryText)
+                    text = axis.formatValue(working[axis.tag] ?: axis.defaultValue)
+                }
+                header.addView(lbl)
+                header.addView(valText)
+
+                val steps = ((axis.max - axis.min) / axis.step).toInt().coerceAtLeast(1)
+                val seek = SeekBar(ctx).apply {
+                    max = steps
+                    progress = (((working[axis.tag] ?: axis.defaultValue) - axis.min) / axis.step)
+                        .toInt()
+                        .coerceIn(0, steps)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                            if (!fromUser) return
+                            val nextVal = axis.clamp(axis.min + progress * axis.step)
+                            working[axis.tag] = nextVal
+                            valText.text = axis.formatValue(nextVal)
+                            updatePreview()
+                        }
+
+                        override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                        override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+                    })
+                }
+                b.containerFontAxesControls.addView(header)
+                b.containerFontAxesControls.addView(seek)
+                syncCallbacks.add {
+                    val v = axis.clamp(working[axis.tag] ?: axis.defaultValue)
+                    seek.progress = ((v - axis.min) / axis.step).toInt().coerceIn(0, steps)
+                    valText.text = axis.formatValue(v)
+                }
+            }
+        }
+
+        updatePreview()
+
+        val dialog = AlertDialog.Builder(ctx)
+            .setTitle(getString(R.string.font_axes_dialog_title, fontDisplayName))
+            .setView(b.root)
+            .setPositiveButton(R.string.action_save) { _, _ ->
+                PlinthPrefs.setClockFontAxesFor(ctx, fontOption.key, working)
+                refreshFontAxesSummary(fontOption.key)
+            }
+            .setNeutralButton(R.string.font_axes_reset, null)
+            .setNegativeButton(R.string.action_cancel, null)
+            .create()
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                working.clear()
+                working.putAll(ClockVariableFontSpec.defaultValuesFor(fontOption.key))
+                syncCallbacks.forEach { it() }
+                updatePreview()
+            }
+        }
+        dialog.show()
     }
 
     private fun refreshCalendarSummaries() {

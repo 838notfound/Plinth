@@ -61,7 +61,8 @@ import com.plinth.clock.media.MediaPlaybackState
 import com.plinth.clock.media.MediaPlaybackStore
 import com.plinth.clock.media.MediaTimeFormatter
 import com.plinth.clock.prefs.AccentOption
-import com.plinth.clock.prefs.ClockFontOption
+import com.plinth.clock.prefs.ClockFontLoader
+import com.plinth.clock.prefs.ClockVariableFontSpec
 import com.plinth.clock.prefs.PlinthPrefs
 import com.plinth.clock.server.AlarmWebServer
 import com.plinth.clock.server.AlarmWebServerService
@@ -100,6 +101,7 @@ class ClockActivity : AppCompatActivity() {
     private var defaultDayOfWeekTypeface: Typeface? = null
     private var defaultDateTypeface: Typeface? = null
     private var appliedClockFontKey: String? = null
+    private var appliedClockAxesKey: String? = null
     private var appliedFontToDate: Boolean? = null
     private var isActivityResumed = false
     private var controlsVisible = false
@@ -1185,15 +1187,22 @@ class ClockActivity : AppCompatActivity() {
 
     private fun applyClockTypography() {
         val fontOption = PlinthPrefs.getClockFontOption(this)
+        val axisOverrides = PlinthPrefs.getClockFontAxesFor(this, fontOption.key)
+        val axesCacheKey = ClockVariableFontSpec.serializeAllAxes(mapOf(fontOption.key to axisOverrides))
         val applyToDate = PlinthPrefs.applyClockFontToDate(this)
-        if (appliedClockFontKey == fontOption.key && appliedFontToDate == applyToDate) {
+        if (appliedClockFontKey == fontOption.key &&
+            appliedClockAxesKey == axesCacheKey &&
+            appliedFontToDate == applyToDate
+        ) {
             return
         }
         appliedClockFontKey = fontOption.key
+        appliedClockAxesKey = axesCacheKey
         appliedFontToDate = applyToDate
 
-        val displayTypeface = fontOption.displayFontRes?.let { ResourcesCompat.getFont(this, it) }
-        val labelTypeface = fontOption.labelFontRes?.let { ResourcesCompat.getFont(this, it) }
+        val loaded = ClockFontLoader.loadClockTypefaces(this, fontOption, axisOverrides)
+        val displayTypeface = loaded.display
+        val labelTypeface = loaded.label
 
         clockPageBinding.textClockTime.typeface = displayTypeface ?: defaultClockTimeTypeface
         clockPageBinding.textClockTime.fontFeatureSettings = "tnum"
@@ -1208,7 +1217,7 @@ class ClockActivity : AppCompatActivity() {
             clockPageBinding.textDayOfWeek.typeface = defaultDayOfWeekTypeface
             clockPageBinding.textDate.typeface = defaultDateTypeface
         }
-        clockPageBinding.textClockTime.requestLayout()
+        clockPageBinding.textClockTime.post { retriggerClockAutoSizeNow() }
     }
 
     private fun updateBrightnessUiAndWindow(animate: Boolean = false) {

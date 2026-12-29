@@ -58,6 +58,8 @@ class SettingsApiCodecTest {
         assertEquals("teal", obj.getJSONObject("clock").getString("accentColor"))
         assertEquals("default", obj.getJSONObject("clock").getString("clockFont"))
         assertFalse(obj.getJSONObject("clock").getBoolean("applyFontToDate"))
+        assertTrue(obj.getJSONObject("clock").has("fontAxes"))
+        assertTrue(obj.getJSONObject("clock").getJSONObject("supportedFontAxes").has("google_sans_flex"))
         assertEquals("14", obj.getJSONObject("calendar").getString("lookahead"))
         assertEquals("23:00", obj.getJSONObject("ambient").getString("startTime"))
         assertEquals("06:30", obj.getJSONObject("ambient").getString("endTime"))
@@ -76,7 +78,7 @@ class SettingsApiCodecTest {
     fun parseSettingsPatch_updatesNestedFieldsAndPreservesOmittedPin() {
         val patch = """
             {
-              "clock": { "use24Hour": true, "accentColor": "amber", "clockFont": "space_grotesk", "applyFontToDate": true, "deskBrightness": 80 },
+              "clock": { "use24Hour": true, "accentColor": "amber", "clockFont": "google_sans_flex", "applyFontToDate": true, "fontAxes": { "google_sans_flex": { "wght": 350, "ROND": 75, "slnt": -2.5 } }, "deskBrightness": 80 },
               "calendar": { "lookahead": "30", "syncIntervalMinutes": 180, "syncBirthdays": false },
               "ambient": { "enabled": true, "startTime": "22:45", "endMinutes": 420, "days": ["MON", "FRI"], "wakeSeconds": 12 },
               "lightBlackout": { "enabled": true, "turnOffLux": 4, "turnOnLux": 20, "debounceSeconds": 5 },
@@ -88,8 +90,11 @@ class SettingsApiCodecTest {
         val res = SettingsApiCodec.parseSettingsPatch(patch, baseSnapshot()).getOrThrow()
         assertTrue(res.updated.use24Hour)
         assertEquals("amber", res.updated.accentColor)
-        assertEquals("space_grotesk", res.updated.clockFont)
+        assertEquals("google_sans_flex", res.updated.clockFont)
         assertTrue(res.updated.applyFontToDate)
+        assertEquals(350f, res.updated.clockFontAxes["google_sans_flex"]?.get("wght"))
+        assertEquals(75f, res.updated.clockFontAxes["google_sans_flex"]?.get("ROND"))
+        assertEquals(-2.5f, res.updated.clockFontAxes["google_sans_flex"]?.get("slnt"))
         assertEquals(80, res.updated.deskBrightness)
         assertEquals("30", res.updated.lookahead)
         assertEquals(180, res.updated.syncIntervalMinutes)

@@ -74,6 +74,7 @@ object PlinthConfigCodec {
             if (data.settings != null) {
                 val settingsObj = SettingsApiCodec.snapshotToJson(data.settings)
                 // Remove device/runtime-only readouts so the backup stays portable across devices.
+                settingsObj.optJSONObject("clock")?.remove("supportedFontAxes")
                 settingsObj.optJSONObject("lightBlackout")?.remove("sensorAvailable")
                 settingsObj.optJSONObject("root")?.apply {
                     remove("detectedSysfsPath")
